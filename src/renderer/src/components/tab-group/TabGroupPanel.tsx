@@ -361,7 +361,7 @@ export default function TabGroupPanel({
             data-active-content-type={activeTab?.contentType}
           />
         ) : null}
-        {activeTab && toVisibleTabType(activeTab.contentType) === 'editor' && (
+        {isVisible && activeTab && toVisibleTabType(activeTab.contentType) === 'editor' && (
           // Why: a capture-phase owner, so Monaco never sees the drop and the file opens as a tab here.
           <div ref={attachEditorFileDropOwner} className="absolute inset-0 flex min-h-0 min-w-0">
             {/* Why: split groups render editor content in a plain relative pane body, not the legacy Terminal.tsx flex column. */}
