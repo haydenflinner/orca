@@ -17,6 +17,7 @@ import { presentPaneViewport } from './pane-viewport-present'
 import { presentEmptiedCanvas } from './terminal-render-pause-release'
 import {
   releaseWebglCanvasBackingWhileHidden,
+  shrinkHiddenWebglAtlasTextures,
   stopReleasingWebglCanvasBacking
 } from './terminal-webgl-hidden-canvas-release'
 
@@ -294,7 +295,8 @@ export function attachWebgl(pane: ManagedPaneInternal): void {
       releaseWebglCanvasBackingWhileHidden(
         canvas,
         () => pane.container.closest('[data-worktree-surface-hidden]') === null,
-        (devicePixelSize) => restoreReleasedPaneWebglCanvas(pane, devicePixelSize)
+        (devicePixelSize) => restoreReleasedPaneWebglCanvas(pane, devicePixelSize),
+        () => shrinkHiddenWebglAtlasTextures(addon)
       )
     }
     refreshTerminalAfterWebglAttach(pane)
