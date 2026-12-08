@@ -145,7 +145,7 @@ export async function assertRegisteredLocalWorktreePreflight(
       ) {
         throw new Error(SUBMODULE_REMOVAL_REFUSAL)
       }
-      return
+      return []
     }
     if (usesNativeWindowsRemoval(canonicalWorktreePath, localOptions)) {
       // Native Windows deletes recursively without Git, so tolerated links need no pre-removal.

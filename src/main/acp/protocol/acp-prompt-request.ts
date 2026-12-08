@@ -13,11 +13,11 @@ function sessionBusy(error: unknown): boolean {
   )
 }
 
-/** Retain one logical prompt unless `concurrent` admits several; only an explicit busy refusal permits another wire attempt. */
+/** Retain logical prompts; only an explicit busy refusal permits another wire attempt. */
 export class AcpPromptRequest {
   private readonly active = new Set<AbortController>()
   private closedWith?: Error
-  private waiting = false
+  private waitingCount = 0
 
   constructor(
     private readonly retryBusy: boolean,
@@ -25,15 +25,32 @@ export class AcpPromptRequest {
   ) {}
 
   get waitingToRetry(): boolean {
-    return this.waiting
+    return this.waitingCount > 0
   }
 
-  async run(request: () => Promise<PromptResponse>): Promise<PromptResponse> {
+  willRetry(error: unknown): boolean {
+    return this.retryBusy && sessionBusy(error)
+  }
+
+  async run(request: (release: () => void) => Promise<PromptResponse>): Promise<PromptResponse> {
     if (!this.concurrent && this.active.size > 0) {
       throw new Error('ACP prompt already in progress')
     }
     const active = new AbortController()
     this.active.add(active)
+    let waiting = false
+    const setWaiting = (next: boolean): void => {
+      if (waiting === next) {
+        return
+      }
+      waiting = next
+      this.waitingCount += next ? 1 : -1
+    }
+    // Synchronously release before a caller's received callback starts the next prompt.
+    const release = (): void => {
+      setWaiting(false)
+      this.active.delete(active)
+    }
     try {
       let delayMs = 1_000
       for (;;) {
@@ -44,20 +61,19 @@ export class AcpPromptRequest {
           return { stopReason: 'cancelled' }
         }
         try {
-          this.waiting = false
-          return await request()
+          setWaiting(false)
+          return await request(release)
         } catch (error) {
           if (!this.retryBusy || !sessionBusy(error)) {
             throw error
           }
         }
-        this.waiting = true
+        setWaiting(true)
         await delayUnlessAborted(delayMs, active.signal)
         delayMs = Math.min(delayMs * 2, 5_000)
       }
     } finally {
-      this.waiting = false
-      this.active.delete(active)
+      release()
     }
   }
 

@@ -4,20 +4,23 @@ import { constants } from 'node:fs'
 import { mkdir, lstat, open, opendir, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 
 const PARK_RECORD_VERSION = 1
 const MAX_RECORD_BYTES = 8_192
 
-const recordSchema = z.object({
-  version: z.literal(PARK_RECORD_VERSION),
-  parkId: z.string().min(8).max(64),
-  sessionId: z.string().min(1).max(255),
-  socketPath: z.string().min(1).max(4096),
-  exitPath: z.string().min(1).max(4096),
-  supervisorPid: z.number().int().min(2),
-  createdAt: z.number().int().positive()
-})
+const recordSchema = lazyZodSchema(() =>
+  z.object({
+    version: z.literal(PARK_RECORD_VERSION),
+    parkId: z.string().min(8).max(64),
+    sessionId: z.string().min(1).max(255),
+    socketPath: z.string().min(1).max(4096),
+    exitPath: z.string().min(1).max(4096),
+    supervisorPid: z.number().int().min(2),
+    createdAt: z.number().int().positive()
+  })
+)
 
 export type ProviderParkRecord = z.infer<typeof recordSchema>
 

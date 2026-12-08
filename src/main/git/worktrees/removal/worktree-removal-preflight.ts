@@ -93,7 +93,7 @@ export async function assertWorktreeCleanForRemoval(
     return untrackedSymlinkPaths
   }
 
-  const blockingStatus = blockingEntries.join('\n')
+  const blockingStatus = `${blockingEntries.join('\n')}\n`
   if (await hasSubmoduleCheckout()) {
     // Force Delete also destroys submodule-only commits; put that detail before stdout for the formatter.
     throw new Error(`${SUBMODULE_DIRTY_REMOVAL_DETAIL}\n${blockingStatus.trim()}`)

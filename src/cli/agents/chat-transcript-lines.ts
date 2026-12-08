@@ -86,7 +86,15 @@ export function journalItemCliLines(item: AgentJournalRenderItem): string[] {
       return [`${owner}agent-start ${senderLabel(body.worker)}: ${clip(body.task)}`]
     case 'agent-handoff':
       return [`${owner}agent-handoff ${senderLabel(body.agent)}: ${clip(body.task)}`]
-    default:
-      return []
+    case 'automation-saved':
+      return [`${owner}automation: ${clip(body.change)}`]
+    case 'tool-added':
+      return [`${owner}tool-added ${body.tool.name}`]
+    case 'wait-ended':
+      return [`${owner}wait-ended ${body.ending.kind}`]
+    case 'automation-run-not-started':
+      return [`${owner}automation-run: ${clip(body.text)}`]
+    case 'bot-item-note':
+      return [`${owner}note: ${clip(body.entries.map((entry) => entry.event).join('; '))}`]
   }
 }

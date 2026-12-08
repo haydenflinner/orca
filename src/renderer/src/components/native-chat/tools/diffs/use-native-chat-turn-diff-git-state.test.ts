@@ -12,6 +12,7 @@ function diffFile(path: string, added: number, removed: number, truncated = fals
     removed,
     truncated,
     target: { messageId: 'm1', editKey: 'e1', fileIndex: 0 },
+    deleted: false,
     edits: []
   }
 }

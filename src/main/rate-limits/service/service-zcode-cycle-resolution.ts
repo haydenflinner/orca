@@ -1,4 +1,3 @@
-import { isZcodeUsageCredentialCurrent } from '../providers/zcode/zcode-usage-credentials'
 import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import {
   settleSiblingProviderResult,
@@ -9,6 +8,7 @@ export function resolveZcodeCycleState(options: {
   shouldApply: boolean
   configChanged: boolean
   settled: SettledProviderResult
+  credentialCurrent: (usage: ProviderRateLimits) => boolean
   previous: ProviderRateLimits | null
   current: ProviderRateLimits | null
   applyStalePolicy: (
@@ -22,7 +22,7 @@ export function resolveZcodeCycleState(options: {
   }
   const settled = settleSiblingProviderResult('zcode', options.settled)
   // A plan-account switch mid-refresh reads as unavailable rather than as a new error streak.
-  const zcode = isZcodeUsageCredentialCurrent(settled)
+  const zcode = options.credentialCurrent(settled)
     ? settled
     : {
         ...settled,

@@ -1,159 +1,206 @@
-import type { AcpSend, AcpStructuredTurnsDeps } from './acp-turn-dispatch-contract'
-// Steers wait for the active prompt to answer cancellation; agent-initiated turns accept sends directly.
+// Steers wait for cancellation, inject via extension, or overlap on dialects that yield in place.
 
-import {
-  agentSessionFailureFact,
-  type SubmissionRejectionFact
-} from '../../../shared/agent-session/failures/agent-session-failure'
 import type {
   AgentSessionCommandAdmission,
   StructuredAgentSessionCommandRun
 } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
-import { acpCompactPrompt } from './acp-compaction-turn'
-import { AcpJoinedSends } from './acp-structured-joined-sends'
-import { AcpTurnIdlers } from './acp-turn-idlers'
-import { AcpSideSends } from './acp-structured-side-sends'
+import type { AcpPromptCancel } from '../acp-dialects/acp-dialect'
+import { acpPromptTurnId, type AcpPromptOpening } from '../timeline/acp-prompt-turns'
 import {
-  acpAgentTurnFailed,
-  acpCancelForSteer,
-  acpTurnAnswered,
-  acpTurnErrored,
-  acpTurnRejected,
-  type AcpTurnAnswerHost
-} from './acp-structured-turn-answers'
-import { AcpAuthRequiredError } from '../transport/acp-errors'
-
-type Send = AcpSend
+  acpPromptRequestedRenameTitle,
+  type AcpRequestedRename
+} from '../timeline/acp-session-title'
+import { ACP_PROMPT_REQUIRED_GRACE_MS, AcpPendingSteers } from './acp-pending-steers'
+import { AcpSteerCancel } from './acp-steer-cancel'
+import { AcpTurnFlight } from './acp-structured-turn-flight'
+import {
+  interruptAcpUnpromptedTurn,
+  runAcpCompactTurn,
+  settleAcpEndedTurns,
+  type AcpEarlierPromptAnswer
+} from './acp-structured-turn-settlement'
+import type {
+  AcpSteerMode,
+  AcpStructuredTurnsDeps,
+  AcpTurnSend as Send
+} from './acp-turn-dispatch-contract'
+import { AcpTurnIdleWaiters } from './acp-turn-idle-waiters'
 
 export class AcpStructuredTurns {
-  private active: Send | null = null
-  // One cancel per prompt; failed writes allow a later steer to retry.
-  private steerCancelled: Send | null = null
-  private readonly steers: Send[] = []
-  /** Concurrent mid-turn steers sharing the active send's turn. */
-  private readonly joined: AcpJoinedSends
-  private readonly side: AcpSideSends
-  private readonly answers: AcpTurnAnswerHost
-  private readonly unsettled = new Set<string>()
-  private readonly idlers = new AcpTurnIdlers()
+  readonly steerCancel: AcpSteerCancel<Send>
+  private readonly steers: AcpPendingSteers
+  private readonly flight: AcpTurnFlight
+  /** Mail and a person's Steer join a running prompt via steering extension or concurrent prompt instead of cancelling. */
+  readonly steersMail: boolean
+  private readonly idleWaiters = new AcpTurnIdleWaiters()
   private ended = false
   private stopAt: number | null = null
-  // Steers still preparing their controls; they hold their place like queued steers.
+  private stopCancel: Exclude<AcpPromptCancel, 'steer'> | null = null
   private preparingSteers = 0
-  // Counts Stops: finish() clears stopAt before a preparing steer can see it.
   private withdrawals = 0
 
   constructor(private readonly deps: AcpStructuredTurnsDeps) {
-    this.answers = {
-      ...deps,
-      inFlight: (send) => this.inFlight(send),
-      accept: (clientMessageId) => this.accept(clientMessageId),
-      reject: (clientMessageId, fact) => this.reject(clientMessageId, fact),
-      finish: (send) => this.finish(send),
-      cancelled: (send) => this.stopAt !== null || this.steerCancelled === send,
-      markEnded: () => (this.ended = true)
-    }
-    this.side = new AcpSideSends(deps, {
-      ended: () => this.ended,
-      started: () => {
-        this.stopAt = null
+    this.steersMail = deps.steeringSessionId !== undefined || deps.dialect?.promptSteers === true
+    this.steerCancel = new AcpSteerCancel(deps, () => this.holdsSteers)
+    const joinableTurn = () =>
+      this.flight.active && this.acceptsRequests
+        ? deps.lane.promptTurnIdentity(this.flight.active.send.clientMessageId)
+        : null
+    this.steers = new AcpPendingSteers(deps, {
+      // A preparing steer's model command or recycle close owns the prompt slot.
+      busy: () => this.running || this.preparingSteers > 0 || this.steerCancel.is('recycling'),
+      joinableTurn,
+      start: (send) => this.flight.start(send),
+      cancel: () => this.flight.cancelForSteer(),
+      canPromptSteer: () => this.flight.canPromptSteer(),
+      launchPromptSteer: (send) => this.flight.launchSteer(send),
+      liveWorkWaitMs: () =>
+        this.flight.active
+          ? deps.lane.translator.ownership.liveWorkWaitMs(
+              acpPromptTurnId(this.flight.active.send.clientMessageId),
+              ACP_PROMPT_REQUIRED_GRACE_MS
+            )
+          : 0,
+      onSettled: () => this.notifyIdle()
+    })
+    this.flight = new AcpTurnFlight({
+      deps,
+      sink: this.steers,
+      steerCancel: this.steerCancel,
+      isEnded: () => this.ended,
+      stopCancel: () => this.stopCancel,
+      isPreparingSteers: () => this.preparingSteers > 0,
+      holdsSteers: () => this.holdsSteers,
+      markEnded: () => {
+        this.ended = true
       },
-      answered: (send, result) => acpTurnAnswered(this.answers, send, result),
-      errored: (send, error) => acpTurnErrored(this.answers, send, error),
-      idle: () => {
-        if (this.active === null) {
-          this.idlers.notify()
+      clearStop: () => {
+        this.stopAt = null
+        this.stopCancel = null
+      },
+      advanceSteers: () => this.steers.advance(),
+      notifyIdle: () => this.notifyIdle()
+    })
+    if (deps.dialect?.promptSteers) {
+      deps.lane.translator.beforeUpdate = (update) => this.flight.observeUpdate(update)
+    }
+    if (deps.steeringSessionId !== undefined) {
+      deps.lane.onTurnOpened(() => {
+        if (this.steers.held && joinableTurn()) {
+          this.steers.advance()
         }
-      }
-    })
-    this.joined = new AcpJoinedSends(deps, {
-      answered: (send, result) => acpTurnAnswered(this.answers, send, result),
-      errored: (send, error) => acpTurnErrored(this.answers, send, error)
-    })
+      })
+    }
   }
 
   capturePendingSend(clientMessageId: string): () => boolean {
-    const send =
-      this.active?.clientMessageId === clientMessageId
-        ? this.active
-        : (this.joined.find(clientMessageId) ?? null)
-    return () => send !== null && this.inFlight(send) && !this.ended
+    const entry =
+      this.flight.active?.send.clientMessageId === clientMessageId
+        ? this.flight.active
+        : this.flight.steering?.send.clientMessageId === clientMessageId
+          ? this.flight.steering
+          : null
+    return () =>
+      entry !== null &&
+      (this.flight.active === entry || this.flight.steering === entry) &&
+      !this.ended
   }
 
   get running(): boolean {
-    return this.active !== null || this.side.running
+    return this.flight.running
   }
 
-  /** Interactive requests wait for the person, including in turns the agent began itself, unless Stop or a steer cuts them short. */
+  requestedRename(availableCommands?: readonly { name: string }[]): AcpRequestedRename | null {
+    for (const flight of [this.flight.steering, this.flight.active]) {
+      const title = acpPromptRequestedRenameTitle(flight?.send.prompt, availableCommands)
+      if (flight && title !== null) {
+        return { requestId: flight.send.clientMessageId, title }
+      }
+    }
+    return null
+  }
+
+  /** Interactive requests wait for the person unless Stop or a cancel-steer cuts them short. */
   get acceptsRequests(): boolean {
     return (
       this.stopAt === null &&
-      (this.active === null || this.steerCancelled !== this.active) &&
+      !this.steerCancel.is('recycling') &&
+      (this.flight.active === null || !this.steerCancel.isCancelled(this.flight.active.send)) &&
       !this.ended
     )
   }
 
   get heldSends(): ReadonlySet<string> {
-    return this.unsettled
+    return this.steers.unsettled
   }
-
   get holdsSteers(): boolean {
-    return this.steers.length > 0 || this.preparingSteers > 0 || this.side.queued
+    return this.flight.steering !== null || this.steers.held || this.preparingSteers > 0
   }
-
   get withdrawalEpoch(): number {
     return this.withdrawals
   }
-
   get stopped(): boolean {
     return this.stopAt !== null
   }
-
   /** First Stop time on the Date.now clock. */
   get stoppedAt(): number | null {
     return this.stopAt
   }
 
   /** A Stop covers the running prompt or the agent's own open turn; later work may ask again. */
-  stop(at: number): boolean {
-    const agentTurn = this.active ? null : this.deps.lane.openTurnId
-    if ((this.active || agentTurn !== null) && this.stopAt === null) {
-      this.stopAt = at
-      if (agentTurn !== null) {
-        void this.deps.lane.whenTurnLeaves(agentTurn).then(() => {
-          if (this.stopAt === at) {
-            this.stopAt = null
-          }
-        })
+  stop(at: number, reason: Exclude<AcpPromptCancel, 'steer'> = 'stop'): boolean {
+    const agentTurn = this.running ? null : this.deps.lane.openTurnId
+    if (this.running || agentTurn !== null) {
+      if (this.stopAt === null) {
+        this.stopAt = at
+        this.stopCancel = reason
+        if (agentTurn !== null) {
+          void this.deps.lane.whenTurnLeaves(agentTurn).then(() => {
+            if (this.stopAt === at) {
+              this.stopAt = null
+              this.stopCancel = null
+            }
+          })
+        }
+      } else if (reason === 'stop') {
+        this.stopCancel = 'stop'
       }
     }
-    return this.withdrawSteers()
+    this.withdrawals += 1
+    this.steerCancel.clear()
+    const withdrawn = this.steers.stop()
+    this.notifyIdle()
+    return withdrawn
   }
 
   /** Earlier admitted steers retain their native queue and settlement while the host holds new input. */
   interruptForPermissionTransition(): void {
-    if (this.active) {
-      this.cancelForSteer()
-    } else if (this.deps.lane.openTurnId !== null && !this.deps.lane.agentTurn.endUnasked()) {
-      this.deps.withdrawRequests()
-      void this.deps.connection.cancel().catch(() => undefined)
-      this.deps.lane.agentTurn.end('cancelled')
+    if (!this.flight.active) {
+      interruptAcpUnpromptedTurn(this.deps)
+      return
     }
+    this.flight.interruptActive('stop')
   }
 
-  whenIdle(signal?: AbortSignal): Promise<void> {
-    return this.idlers.whenIdle(() => !this.active && !this.side.running, signal)
+  whenIdle(signal?: AbortSignal, scope: 'all' | 'prompt' = 'all'): Promise<void> {
+    const promptOnly = scope === 'prompt'
+    const idle = () =>
+      this.ended ||
+      (!this.running && !this.steerCancel.is('recycling') && (promptOnly || !this.holdsSteers))
+    return signal?.aborted || idle() ? Promise.resolve() : this.idleWaiters.wait(idle, signal)
   }
 
-  /** A steer whose controls must run as a prompt first holds its place until released: Stop
-   *  reaches it, and answers ahead of it are cancelled as they start, as for any newer steer. */
+  /** A steer whose controls must run as a prompt first holds its place until released. */
   holdSteer(): () => void {
     this.preparingSteers += 1
-    // A mid-turn-capable agent takes the prepared steer without a cancel.
-    if (this.deps.midTurnPrompts !== true) {
-      this.cancelForSteer()
+    this.flight.interruptActive('steer')
+    return () => {
+      this.preparingSteers -= 1
+      if (!this.ended && !this.steerCancel.is('recycling')) {
+        this.steers.advance()
+      }
+      this.notifyIdle()
     }
-    return () => void this.preparingSteers--
   }
 
   /** A Stop or teardown since `epoch` withdraws a preparing steer like any held steer. */
@@ -161,187 +208,58 @@ export class AcpStructuredTurns {
     return this.ended ? 'ended' : this.withdrawals === epoch ? null : 'stopped'
   }
 
-  dispatch(send: Send): void {
-    this.unsettled.add(send.clientMessageId)
-    // Side sends take the agent's read-only chain concurrently; anything else steers as before.
-    if (send.side === true && this.deps.chains === true) {
-      this.side.dispatch(send)
+  dispatch(send: Send, mode: AcpSteerMode): void {
+    if (this.ended) {
       return
     }
-    if (this.active) {
-      // Mid-turn-capable agents take a concurrent steer instead of a cancel; a prompt
-      // already dying to an earlier cancel or owning its lane keeps the serial path.
-      if (
-        this.deps.midTurnPrompts === true &&
-        this.steerCancelled !== this.active &&
-        this.active.exclusive !== true &&
-        this.joined.join(send)
-      ) {
-        return
-      }
-      this.steers.push(send)
-      this.cancelForSteer()
+    this.steers.unsettled.add(send.clientMessageId)
+    if (!this.running && !this.steers.held && !this.steerCancel.is('recycling')) {
+      this.flight.start(send)
       return
     }
-    this.start(send)
+    this.steers.submit(send, mode)
   }
 
   /** The host owns compaction-message settlement; reuse its open command turn. */
   async compact(command: StructuredAgentSessionCommandRun): Promise<AgentSessionCommandAdmission> {
-    if (this.active || this.side.running || this.ended) {
-      throw new Error(`${this.deps.agentName} is still working`)
-    }
-    const { lane } = this.deps
-    const agentTurn = lane.openTurnId
-    // A backed-up journal admits the agent turn's end later; adopt the command after it.
-    if (lane.agentTurn.end() && agentTurn !== null) {
-      await lane.whenTurnLeaves(agentTurn)
-      if (this.active || this.ended) {
-        throw new Error(`${this.deps.agentName} is still working`)
-      }
-    }
-    const send: Send = {
-      clientMessageId: command.clientMessageId,
-      prompt: acpCompactPrompt(command.instructions, this.deps.compactCommand),
-      requestedAt: this.deps.now(),
-      exclusive: true
-    }
-    lane.beginCommand(command)
-    this.stopAt = null
-    try {
-      const opened = lane.translator.openPrompt(
-        send.clientMessageId,
-        send.requestedAt,
-        command.turnId
-      )
-      this.active = send
-      this.run(send, opened.promptId)
-    } catch (error) {
-      lane.forgetCommand(command.turnId)
-      throw error
-    }
+    await runAcpCompactTurn(
+      this.deps,
+      command,
+      () => this.running || this.steers.held || this.ended || this.steerCancel.is('recycling'),
+      (send, promptId) => this.flight.startCompact(send, promptId)
+    )
     return { state: 'accepted', providerIdentity: null }
   }
 
   accept(clientMessageId: string): void {
-    if (this.unsettled.delete(clientMessageId)) {
-      this.deps.settle({
-        clientMessageId,
-        providerIdentity: { provider: 'orca', clientMessageId }
-      })
-    }
-  }
-
-  private withdrawSteers(): boolean {
-    this.withdrawals += 1
-    const withdrawn = [...this.steers.splice(0), ...this.side.withdraw()]
-    for (const send of withdrawn) {
-      this.reject(
-        send.clientMessageId,
-        agentSessionFailureFact('cancelled', { neverReachedAgent: true })
-      )
-    }
-    return withdrawn.length > 0
+    this.steers.accept(clientMessageId)
   }
 
   /** Teardown rejects held steers; unconfirmed in-flight sends remain unknown. */
   end(reason: string, cause?: Error): void {
     this.ended = true
-    for (const send of [...this.steers.splice(0), ...this.side.withdraw()]) {
-      this.reject(send.clientMessageId, agentSessionFailureFact('providerExited'))
-    }
-    for (const inFlight of [this.active, this.side.takeInFlight(), ...this.joined.takeAll()]) {
-      if (!inFlight) {
-        continue
-      }
-      if (cause instanceof AcpAuthRequiredError) {
-        acpAgentTurnFailed(this.answers, inFlight, cause)
-      } else if (this.unsettled.delete(inFlight.clientMessageId)) {
-        this.deps.settle({ clientMessageId: inFlight.clientMessageId, state: 'unknown', reason })
-      }
-    }
-    this.active = null
-    this.steerCancelled = null
-    this.idlers.notify()
-  }
-
-  private start(send: Send): void {
-    const { lane } = this.deps
-    // A new message is not covered by a Stop of the agent's own earlier turn.
+    this.flight.cancelPromoted = null
+    this.steers.end(reason, this.steerCancel.end())
+    const inFlight = { active: this.flight.active, steering: this.flight.steering }
+    this.flight.active = null
+    this.flight.steering = null
     this.stopAt = null
-    this.active = send
-    lane.agentTurn.end()
-    const opened = lane.translator.openPrompt(send.clientMessageId, send.requestedAt)
-    lane.apply(opened.events)
-    this.run(send, opened.promptId)
+    this.stopCancel = null
+    settleAcpEndedTurns(this.deps, this.steers, inFlight, reason, cause)
+    this.notifyIdle()
   }
 
-  private inFlight(send: Send): boolean {
-    return send.side === true
-      ? this.side.inFlight(send)
-      : this.active === send || this.joined.inFlight(send)
-  }
-
-  private run(send: Send, promptId: string): void {
-    const { lane } = this.deps
-    // Inject identity only for dialects that echo it on turn events.
-    const meta = lane.translator.injectsPromptIdentity
-      ? { promptId, requestId: promptId }
-      : undefined
-    const answered = this.deps.connection.prompt(send.prompt, meta)
-    if (this.deps.midTurnPrompts === true && send.exclusive !== true) {
-      // Queued and preparing steers join this fresh turn instead of restarting it.
-      for (const steer of this.steers.splice(0)) {
-        this.joined.join(steer)
-      }
-    } else if (this.steers.length > 0 || this.preparingSteers > 0) {
-      this.cancelForSteer()
-    }
-    answered.then(
-      (result) => acpTurnAnswered(this.answers, send, result),
-      (error: unknown) => acpTurnErrored(this.answers, send, error)
-    )
-  }
-
-  private finish(send: Send): void {
-    if (send.side === true) {
-      this.side.finish(send)
-      return
-    }
-    if (this.joined.finish(send)) {
-      if (!this.active && !this.side.running) {
-        this.idlers.notify()
-      }
-      return
-    }
-    if (this.active === send) {
-      this.active = null
-      this.stopAt = null
-    }
-    if (this.steerCancelled === send) {
-      this.steerCancelled = null
-    }
-    const next = this.ended ? undefined : this.steers.shift()
-    if (next) {
-      this.start(next)
-    } else if (!this.active && !this.side.running) {
-      this.idlers.notify()
+  /** An earlier app's prompt to a kept agent: its answer ends the open turn; its send settles here. */
+  adoptEarlier(id: string, answered: AcpEarlierPromptAnswer, ...opening: AcpPromptOpening) {
+    if (
+      (!this.running || this.flight.canAdoptSteer()) &&
+      !this.ended &&
+      !this.steerCancel.is('recycling')
+    ) {
+      this.steers.unsettled.add(id)
+      this.flight.adoptEarlier(id, answered, ...opening)
     }
   }
 
-  /** Steering waits indefinitely for cancellation; Stop can still end the child. */
-  private cancelForSteer(): void {
-    acpCancelForSteer({
-      deps: this.deps,
-      send: this.active,
-      steerCancelled: this.steerCancelled,
-      setSteerCancelled: (send) => {
-        this.steerCancelled = send
-      }
-    })
-  }
-
-  private reject(clientMessageId: string, fact: SubmissionRejectionFact): void {
-    acpTurnRejected(this.deps, this.unsettled, clientMessageId, fact)
-  }
+  private notifyIdle = (): void => this.idleWaiters.wake()
 }

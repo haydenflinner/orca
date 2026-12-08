@@ -59,12 +59,11 @@ export function devinAcpAccountBinding(deps: DevinAccountDeps = {}): AcpAccountB
         path:
           managed ??
           resolveStructuredEnvAccountHomePath({
-            launchEnv: launch,
+            launchEnv: {
+              ...restoredManagedDataAccountEnvironment(deps.processEnv ?? process.env, accounts),
+              ...launch
+            },
             variable,
-            processEnv: restoredManagedDataAccountEnvironment(
-              deps.processEnv ?? process.env,
-              accounts
-            ),
             defaultPath: () => defaultDevinDataHome(platform, homeOf(launch))
           })
       }

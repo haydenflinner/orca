@@ -16096,7 +16096,6 @@
             "windows": "window percentage",
             "reset": "time until reset, e.g. 3h 15m",
             "resetAt": "reset clock time, e.g. 20:50",
-            "buckets": "Gemini model buckets",
             "optional": "dropped when a placeholder inside is empty",
             "elapsed": "percentage of the window period already elapsed",
             "namedUsagePools": "named usage pools, e.g. Antigravity and Cursor plan pools"

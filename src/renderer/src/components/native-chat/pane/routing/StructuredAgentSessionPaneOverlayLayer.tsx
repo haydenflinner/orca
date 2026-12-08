@@ -1,4 +1,13 @@
-import { Activity, memo, Suspense, useCallback, useId, useLayoutEffect, useMemo } from 'react'
+import {
+  Activity,
+  memo,
+  Suspense,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useState
+} from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import type { Tab, TabGroup } from '../../../../../../shared/workspace-layout/tab-groups/tab-types'
@@ -11,7 +20,7 @@ import { ActivityPortalContainer } from '@/components/ui/activity-portal-contain
 import { takePendingChatPaneFlash } from '@/components/terminal-pane/input/focus/focused-pane-rim-flash'
 import { RetainedPaneHost } from '../../../tab-group/retained-pane/RetainedPaneHost'
 import { AgentTintProvider, useAgentTint } from '@/lib/agent-tint/agent-tint-context'
-import { structuredAgentSessionPaneKey } from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { chatPaneKey } from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { PaneCard } from '../../../tab-group/panel/PaneCard'
 import { NativeChatComposerEditorOwner } from '../../composer/editor/native-chat-composer-editor-owner'
 import { NativeChatHostOutageOwner } from '../../host-access/native-chat-host-outage-owner'
@@ -33,6 +42,7 @@ type StructuredAgentSessionTab = Tab & {
 const EMPTY_UNIFIED_TABS: readonly Tab[] = []
 const EMPTY_GROUPS: readonly TabGroup[] = []
 const EMPTY_STRUCTURED_TABS: readonly StructuredAgentSessionTab[] = []
+const NO_SHOWN_TAB_IDS: ReadonlySet<string> = new Set()
 
 const StructuredAgentSessionOverlaySlot = memo(function StructuredAgentSessionOverlaySlot({
   tab,
@@ -54,7 +64,7 @@ const StructuredAgentSessionOverlaySlot = memo(function StructuredAgentSessionOv
   // Resolve from the tab’s recorded host because workspace ids can collide across hosts.
   const owner = useAppStore((state) => structuredAgentSessionOwnerForTab(state, tab))
   const target = useMemo(() => structuredAgentSessionTargetForHost(owner), [owner])
-  const tint = useAgentTint(structuredAgentSessionPaneKey(tab.id, tab.entityId))
+  const tint = useAgentTint(chatPaneKey(tab.entityId))
   const effectsConnected = isActive || preparingHandoff
   const viewTab = useMemo(
     () => ({ tabId: tab.id, worktreeId: tab.worktreeId, conversation: `${owner}:${tab.entityId}` }),
@@ -198,12 +208,23 @@ const StructuredAgentSessionPaneOverlayLayer = memo(
     }, [layerId, ownedTabIds, worktreeId])
     // A removed workspace unmounts its layer without a tab-set change.
     useLayoutEffect(() => () => forgetChatLayer(layerId, worktreeId), [layerId, worktreeId])
+    // Why: a chat holds no view state until it is first shown, and mounting every restored chat runs the renderer out of memory at thousands of tabs.
+    const [shownTabIds, setShownTabIds] = useState(NO_SHOWN_TAB_IDS)
     const visibleStructuredTabs = useMemo(
       () =>
         useWindowChatSurface || (!isWorktreeActive && !preparingHandoff)
           ? EMPTY_STRUCTURED_TABS
-          : structuredTabs.filter((tab) => groupActiveTabById.get(tab.groupId) === tab.id),
-      [useWindowChatSurface, isWorktreeActive, preparingHandoff, structuredTabs, groupActiveTabById]
+          : structuredTabs.filter(
+              (tab) => shownTabIds.has(tab.id) || groupActiveTabById.get(tab.groupId) === tab.id
+            ),
+      [
+        useWindowChatSurface,
+        isWorktreeActive,
+        preparingHandoff,
+        structuredTabs,
+        shownTabIds,
+        groupActiveTabById
+      ]
     )
     let newlyShownCount = 0
     for (const tab of visibleStructuredTabs) {
@@ -216,7 +237,7 @@ const StructuredAgentSessionPaneOverlayLayer = memo(
       setShownTabIds(new Set(visibleStructuredTabs.map((tab) => tab.id)))
     }
     const tintKeys = useMemo(
-      () => structuredTabs.map((tab) => structuredAgentSessionPaneKey(tab.id, tab.entityId)),
+      () => structuredTabs.map((tab) => chatPaneKey(tab.entityId)),
       [structuredTabs]
     )
 

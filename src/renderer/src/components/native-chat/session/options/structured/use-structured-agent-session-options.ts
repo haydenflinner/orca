@@ -219,7 +219,15 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
       hostAgent,
       support?.fence === fence ? support.steering : undefined
     )
-  const fullSessionSupport = { ...sessionSupport, steerInterrupts }
+  const optionSupport = support?.fence === fence ? support : undefined
+  const fullSessionSupport = {
+    ...sessionSupport,
+    steerInterrupts,
+    /** Undefined until this fence's options read answers, or from a host that predates forks. */
+    forkSupport: transportEnabled ? optionSupport?.forkSupport : undefined,
+    /** Undefined until this fence's options read answers, or from a host that predates chains. */
+    chainsSupport: transportEnabled ? optionSupport?.chainsSupport : undefined
+  }
   return {
     conversationCommands: support?.commands ?? [],
     compactInstructions: support?.compactInstructions === true,
@@ -234,11 +242,7 @@ export function useStructuredAgentSessionOptions(args: StructuredAgentSessionOpt
     ...fullSessionSupport,
     sessionSupport: fullSessionSupport,
     /** Undefined until this fence's options read answers. */
-    rewind: support?.fence === fence ? support.rewind : undefined,
-    /** Undefined until this fence's options read answers, or from a host that predates forks. */
-    forkSupport: support?.fence === fence ? support.forkSupport : undefined,
-    /** Undefined until this fence's options read answers, or from a host that predates chains. */
-    chainsSupport: support?.fence === fence ? support.chainsSupport : undefined,
+    rewind: optionSupport?.rewind,
     optionSnapshot,
     optionSurface,
     setStructuredOption,

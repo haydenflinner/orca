@@ -130,7 +130,7 @@ export type WorktreeAgentExpansionControls = {
 
 const noopUnsubscribe = (): void => {}
 const subscribeToNothing = (): (() => void) => noopUnsubscribe
-const getDefaultExpansionState = (): WorktreeAgentExpansionState => DEFAULT_EXPANSION_STATE
+const getDefaultExpansionState = (): WorktreeAgentExpansionState => DEFAULT_EXPANDED
 
 /** Restore each worktree’s disclosures across virtualizer and sibling-lineage remounts. */
 export function useWorktreeAgentExpansionState(

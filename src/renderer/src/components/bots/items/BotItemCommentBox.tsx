@@ -181,6 +181,7 @@ function BotItemCommentField({
     targetKey: JSON.stringify([scopeKey, access.session?.sessionId]),
     disabled: false,
     resolveAttachmentOwner,
+    attachResolvedPaths: attachments.attachResolvedPaths,
     attachCopiedFiles: fileDrops.attachExternalPaths,
     captureCopiedFiles: fileDrops.captureCopiedFiles,
     captureExternalPaths: fileDrops.captureExternalPaths,
@@ -401,12 +402,12 @@ function BotItemCommentField({
           ) : null}
           <span className="ml-auto flex shrink-0">
             <NativeChatDictationButton
-              disabled={dictation.dictationDisabled}
+              disabled={dictation.fieldProps.dictationDisabled}
               isDictating={dictation.isDictating}
-              isHoldMode={dictation.isDictationHoldMode}
-              onToggle={dictation.toggleDictation}
-              onHoldStart={dictation.startHoldDictation}
-              onHoldEnd={dictation.stopHoldDictation}
+              isHoldMode={dictation.fieldProps.isDictationHoldMode}
+              onToggle={dictation.fieldProps.onDictationToggle}
+              onHoldStart={dictation.fieldProps.onDictationHoldStart}
+              onHoldEnd={dictation.fieldProps.onDictationHoldEnd}
             />
           </span>
           <NativeChatComposerPrimaryButton

@@ -14,6 +14,7 @@ export type UseNativeChatComposerPasteArgs = {
   caret: number
   /** Resolve at paste time so remote images save where the agent can read them. */
   resolveAttachmentOwner: () => NativeChatAttachmentOwner
+  attachResolvedPaths: (paths: string[], connectionId?: string | null) => void
   /** Files a file manager copied attach through the composer's drop route. */
   attachCopiedFiles: (paths: string[], options?: { focus?: boolean }) => void
   captureExternalPaths?: () => (paths: string[]) => void | Promise<void>

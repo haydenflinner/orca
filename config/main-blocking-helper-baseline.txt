@@ -49,11 +49,9 @@
 4 src/main/ai-vault/scan-service/session-scanner-background.ts
 3 src/main/ai-vault/scan-service/session-scanner-service-entry-path.ts
 11 src/main/ai-vault/scan-service/session-scanner-service-spawn.ts
-2 src/main/ai-vault/scanners/devin/session-scanner-devin-db.ts
 1 src/main/ai-vault/scanners/devin/session-scanner-devin-db-conversation.ts
 2 src/main/ai-vault/scanners/devin/session-scanner-devin-db-sessions.ts
-2 src/main/ai-vault/scanners/hermes/hermes-state-db-conversations.ts
-3 src/main/ai-vault/scanners/hermes/hermes-state-db-schema.ts
+2 src/main/ai-vault/scanners/devin/session-scanner-devin-db.ts
 1 src/main/ai-vault/scanners/hermes/session-scanner-hermes-sources.ts
 1 src/main/ai-vault/scanners/omp/omp-session-root.ts
 1 src/main/ai-vault/scanners/opencode/reader-transport/opencode-wsl-runtime-preparation.ts
@@ -1319,8 +1317,8 @@
 2 src/main/startup/main-process-observers.ts
 1 src/main/startup/main-process-preflight-failure.ts
 23 src/main/startup/main-process-preflight.ts
-13 src/main/startup/main-process-ready-foundation.ts
 7 src/main/startup/main-process-ready-backend.ts # one-shot startup foundation + linux realtime scheduling guard for backend-owned desktop mode
+13 src/main/startup/main-process-ready-foundation.ts
 2 src/main/startup/main-process-ready-runtime.ts
 5 src/main/startup/main-process-ready.ts # one-shot startup dispatch to initializeBackendOwnedMainProcessReady
 1 src/main/startup/main-window/main-process-i18n-menu.ts

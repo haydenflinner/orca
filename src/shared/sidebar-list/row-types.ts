@@ -89,13 +89,17 @@ export type ImportedWorktreesHeaderNotice = ImportedWorktreesCardCandidate & {
 export type ImportedWorktreesCardRow = {
   type: 'imported-worktrees-card'
   key: string
-  placement: 'all-projects'
-  hostId: ExecutionHostId
-  projects: ImportedWorktreesCardCandidate[]
   /** Set only when the row's project, or this line's host, needs naming among several hosts. */
   hostContextLabel?: string
   hostContextHostId?: ExecutionHostId
-}
+} & (
+  | { placement: 'repo-group'; repo: Repo; hiddenWorktrees: DetectedWorktree[] }
+  | {
+      placement: 'all-projects'
+      hostId: ExecutionHostId
+      projects: ImportedWorktreesCardCandidate[]
+    }
+)
 
 export type NewExternalWorktreesInboxCandidate = {
   repo: Repo

@@ -123,7 +123,10 @@ export function AppearanceWindowSidebarSection({
   const showStatusBarControls = !isSearching || statusBarSectionMatches || statusBarControlMatches
   const showSidebarAdvanced =
     !isSearching ||
-    matchesSettingsSearch(searchQuery, [workspaceCardLayoutEntry, ...sidebarEntries])
+    matchesSettingsSearch(searchQuery, [
+      ...(workspaceCardLayoutEntry ? [workspaceCardLayoutEntry] : []),
+      ...sidebarEntries
+    ])
   const showFileExplorerAdvanced = !isSearching || matchesSettingsSearch(searchQuery, layoutEntries)
   const showAdvanced = showSidebarAdvanced || showFileExplorerAdvanced
 

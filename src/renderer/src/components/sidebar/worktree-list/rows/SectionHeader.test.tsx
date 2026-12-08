@@ -74,6 +74,9 @@ function makeCtx(overrides: Partial<SectionHeaderRowContext> = {}): SectionHeade
     onWorkspacePinDragOver: vi.fn(),
     onWorkspacePinDragLeave: vi.fn(),
     onWorkspaceStatusDrop: vi.fn(),
+    importedWorktreeCardActionState: new Map(),
+    onShowImportedWorktrees: vi.fn(),
+    onKeepImportedWorktreesHidden: vi.fn(),
     ...overrides
   }
 }
@@ -102,6 +105,7 @@ function renderHeader(args: {
         hasStickyHost: false,
         stickyPush: null,
         hasHeaderTopSpacing: false,
+        sectionBanded: false,
         collapsibleHeaderKeys:
           args.collapsibleHeaderKeys ?? new Set([args.row.collapseKey ?? args.row.key]),
         measureVirtualRowElement: vi.fn()

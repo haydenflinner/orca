@@ -64,14 +64,19 @@ export function renderImportedWorktreesVirtualRow(args: {
   onKeepHidden: (projectId: string) => void
 }): React.JSX.Element {
   const { row, actionStateByProjectId } = args
-  const states = row.projects.map((project) => actionStateByProjectId.get(project.repo.id))
-  return (
+  const frame = (line: React.JSX.Element): React.JSX.Element => (
     <NoticeRowFrame
       key={args.vItem.key}
       vItem={args.vItem}
       measureVirtualRowElement={args.measureVirtualRowElement}
       banded={args.sectionBanded}
     >
+      {line}
+    </NoticeRowFrame>
+  )
+  if (row.placement === 'all-projects') {
+    const states = row.projects.map((project) => actionStateByProjectId.get(project.repo.id))
+    return frame(
       <React.Suspense fallback={null}>
         <LazyImportedWorktreesVisibilityLine
           hostContextLabel={row.hostContextLabel}
@@ -82,7 +87,24 @@ export function renderImportedWorktreesVirtualRow(args: {
           onShow={() => row.projects.forEach((project) => args.onShow(project.repo.id))}
         />
       </React.Suspense>
-    </NoticeRowFrame>
+    )
+  }
+  const actionState = actionStateByProjectId.get(row.repo.id)
+  return frame(
+    <React.Suspense fallback={null}>
+      <LazyImportedWorktreesVisibilityLine
+        repoDisplayName={row.repo.displayName}
+        hostContextLabel={row.hostContextLabel}
+        hostContextHostId={row.hostContextHostId}
+        hiddenWorktrees={row.hiddenWorktrees}
+        pending={actionState?.pending ?? false}
+        error={actionState?.error ?? null}
+        onShow={() => args.onShow(row.repo.id)}
+        onKeepHidden={
+          actionState?.forceVisible !== true ? () => args.onKeepHidden(row.repo.id) : undefined
+        }
+      />
+    </React.Suspense>
   )
 }
 

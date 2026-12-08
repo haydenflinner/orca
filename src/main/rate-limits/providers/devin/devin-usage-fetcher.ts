@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import { getMainHttpClient } from '../../../network/http-client'
 import type {
   ProviderRateLimits,
@@ -20,27 +21,31 @@ const DAILY_WINDOW_MINUTES = 1_440
 const WEEKLY_WINDOW_MINUTES = 10_080
 const MONTHLY_WINDOW_MINUTES = 43_200
 
-const devinPlanStatusSchema = z.looseObject({
-  planInfo: z.looseObject({ planName: z.string().optional() }).optional(),
-  planEnd: z.string().optional(),
-  dailyQuotaRemainingPercent: z.number().optional(),
-  weeklyQuotaRemainingPercent: z.number().optional(),
-  dailyQuotaResetAtUnix: z.string().optional(),
-  weeklyQuotaResetAtUnix: z.string().optional(),
-  hideWeeklyQuota: z.boolean().optional(),
-  acuConsumed: z.number().optional(),
-  acuLimit: z.number().optional()
-})
+const devinPlanStatusSchema = lazyZodSchema(() =>
+  z.looseObject({
+    planInfo: z.looseObject({ planName: z.string().optional() }).optional(),
+    planEnd: z.string().optional(),
+    dailyQuotaRemainingPercent: z.number().optional(),
+    weeklyQuotaRemainingPercent: z.number().optional(),
+    dailyQuotaResetAtUnix: z.string().optional(),
+    weeklyQuotaResetAtUnix: z.string().optional(),
+    hideWeeklyQuota: z.boolean().optional(),
+    acuConsumed: z.number().optional(),
+    acuLimit: z.number().optional()
+  })
+)
 
-const devinUserStatusSchema = z.looseObject({
-  userStatus: z
-    .looseObject({
-      email: z.string().optional(),
-      name: z.string().optional(),
-      planStatus: devinPlanStatusSchema.optional()
-    })
-    .optional()
-})
+const devinUserStatusSchema = lazyZodSchema(() =>
+  z.looseObject({
+    userStatus: z
+      .looseObject({
+        email: z.string().optional(),
+        name: z.string().optional(),
+        planStatus: devinPlanStatusSchema.optional()
+      })
+      .optional()
+  })
+)
 
 type DevinPlanStatus = z.infer<typeof devinPlanStatusSchema>
 

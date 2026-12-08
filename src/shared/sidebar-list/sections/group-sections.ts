@@ -16,6 +16,7 @@ import type { RenderableFolderWorkspace } from '../folders/folder-workspace-lane
 import type { ProjectGroupingIndex } from './project-section-grouping'
 import {
   appendWorktreeRows,
+  buildImportedWorktreesCardRow,
   buildNewExternalWorktreesInboxRow,
   buildPendingCreationRow
 } from './row-builders'

@@ -3,9 +3,14 @@ import type { Readable, Writable } from 'node:stream'
 import { z } from 'zod'
 import { AcpRpcError } from '../transport/acp-errors'
 import { AcpPromptRequest } from './acp-prompt-request'
-import { callAcpSession } from './acp-session-call'
-import { AcpJsonRpcPeer } from '../transport/acp-json-rpc-peer'
-import { AcpSessionInbound } from './acp-session-inbound'
+import {
+  callAcpSession,
+  dispatchAcpSessionNotification,
+  handleAcpSessionRequest,
+  type AcpSessionCallOptions
+} from './acp-session-call'
+export type { AcpSessionCallOptions }
+import { AcpJsonRpcPeer, type AcpRequestContext } from '../transport/acp-json-rpc-peer'
 import type { AcpSessionEvent } from './acp-session-events'
 import {
   setupAcpSession,
@@ -35,8 +40,9 @@ import {
   type SetSessionModelRequest,
   type SetSessionModelResponse
 } from '../generated/acp-protocol.generated'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 
-const ForkSessionResponseSchema = z.looseObject({ sessionId: SessionIdSchema })
+const ForkSessionResponseSchema = lazyZodSchema(() => z.looseObject({ sessionId: SessionIdSchema }))
 
 type Meta = PromptRequest['_meta']
 const withMeta = (meta: Meta): { _meta?: Meta } => (meta ? { _meta: meta } : {})
@@ -49,31 +55,26 @@ export class AcpSessionRuntime {
   private starting?: Promise<AcpSessionStarted>
   private started?: AcpSessionStarted
   private readonly prompts: AcpPromptRequest
-  /** Side-chain prompts run concurrently with the main prompt's single-flight tracking. */
-  private readonly chainPrompts = new AcpPromptRequest(false)
-  /** Mid-turn steers share the running turn; several may be in flight together. */
-  private readonly steerPrompts: AcpPromptRequest
-  private readonly inbound: AcpSessionInbound
+  private reportedUpdateAnomaly = false
 
   constructor(
     input: Readable,
     output: Writable,
-    private readonly options: AcpSessionRuntimeOptions = {}
+    protected readonly options: AcpSessionRuntimeOptions = {}
   ) {
-    this.prompts = new AcpPromptRequest(options.retryBusyPrompts === true)
-    this.steerPrompts = new AcpPromptRequest(options.retryBusyPrompts === true, true)
-    this.inbound = new AcpSessionInbound(options, () => this.started, this.listeners)
+    this.prompts = new AcpPromptRequest(
+      options.retryBusyPrompts === true,
+      options.concurrentPrompts === true
+    )
     this.peer = new AcpJsonRpcPeer(
       input,
       output,
       {
-        onRequest: (method, params, context) => this.inbound.request(method, params, context),
-        onNotification: (method, params) => this.inbound.notification(method, params),
+        onRequest: (method, params, context) => this.handleRequest(method, params, context),
+        onNotification: (method, params) => this.handleNotification(method, params),
         onDiagnostic: options.onDiagnostic,
         onClose: (error) => {
           this.prompts.close(error)
-          this.chainPrompts.close(error)
-          this.steerPrompts.close(error)
           options.onClose?.(error)
         },
         ...(options.onOutputEnd ? { onOutputEnd: options.onOutputEnd } : {}),
@@ -182,12 +183,30 @@ export class AcpSessionRuntime {
   async prompt(
     prompt: PromptRequest['prompt'],
     meta?: Meta,
-    lane?: 'side' | 'steer'
+    received?: (response: PromptResponse) => void,
+    rejected?: (error: unknown) => void
   ): Promise<PromptResponse> {
     const params: PromptRequest = { sessionId: this.sessionId(), prompt, ...withMeta(meta) }
-    const runner =
-      lane === 'side' ? this.chainPrompts : lane === 'steer' ? this.steerPrompts : this.prompts
-    return runner.run(() => this.call('session/prompt', params, PromptResponseSchema))
+    return this.prompts.run((release) =>
+      this.call(
+        'session/prompt',
+        params,
+        PromptResponseSchema,
+        (response) => {
+          release()
+          received?.(response)
+        },
+        null,
+        {
+          rejected: (error) => {
+            if (!this.prompts.willRetry(error)) {
+              release()
+              rejected?.(error)
+            }
+          }
+        }
+      )
+    )
   }
 
   /** Stop and steering share this notification; the adapter owns their completion policy. */
@@ -195,10 +214,7 @@ export class AcpSessionRuntime {
     if (!this.started) {
       return Promise.reject(new Error('ACP session has not started'))
     }
-    // session/cancel is session-wide: no per-chain cancellation is advertised.
     this.prompts.cancel()
-    this.chainPrompts.cancel()
-    this.steerPrompts.cancel()
     const params: CancelNotification = {
       sessionId: this.started.sessionId,
       ...withMeta(options.meta)
@@ -263,9 +279,7 @@ export class AcpSessionRuntime {
     this.listeners.clear()
   }
 
-  protected drainNotifications(error?: Error): void {
-    this.peer.drainNotifications(error)
-  }
+  protected drainNotifications = (error?: Error): void => this.peer.drainNotifications(error)
 
   private sessionId(): string {
     if (!this.started) {
@@ -279,16 +293,34 @@ export class AcpSessionRuntime {
     params: unknown,
     schema: z.ZodType<T>,
     received?: (response: T) => void,
-    timeoutMs: number | null = null
+    timeoutMs: number | null = null,
+    options?: AcpSessionCallOptions
   ): Promise<T> {
-    return callAcpSession(
-      this.peer,
+    const auth = this.options.onAuthAnswered
+    return callAcpSession(this.peer, method, params, schema, auth, received, timeoutMs, options)
+  }
+
+  private handleRequest = (method: string, params: unknown, context: AcpRequestContext): unknown =>
+    handleAcpSessionRequest(method, params, context, this.started?.sessionId, this.options, (m) =>
+      this.diagnose(m)
+    )
+
+  private diagnose(message: string): void {
+    try {
+      this.options.onDiagnostic?.(message)
+    } catch {
+      /* Diagnostics cannot prevent event delivery. */
+    }
+  }
+
+  protected handleNotification(method: string, params: unknown): void {
+    dispatchAcpSessionNotification(
       method,
       params,
-      schema,
-      this.options.onAuthAnswered,
-      received,
-      timeoutMs
+      this.listeners,
+      this.options.onExtensionNotification,
+      (message) => this.diagnose(message),
+      () => !this.reportedUpdateAnomaly && ((this.reportedUpdateAnomaly = true), true)
     )
   }
 }

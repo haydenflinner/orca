@@ -11,9 +11,11 @@ import {
   preservedBranchCleanupByScope,
   rememberPreservedBranchCleanupTarget
 } from './preserved-branch-cleanup'
-import { removeWorktree } from '../../../git/worktrees/removal/worktree-removal'
+import {
+  removeMissingWorktreeRegistration,
+  removeWorktree
+} from '../../../git/worktrees/removal/worktree-removal'
 import { usesNativeWindowsRemoval } from '../../../git/worktrees/removal/windows-worktree-removal'
-import { pruneGitWorktrees } from '../../../git/worktrees/removal/worktree-prune-guard'
 import { CheckoutIdentityRefusal } from '../../../workspaces/removal/worktree-removal-leftover'
 import { cleanupLocalOrphanedWorktreeDirectory } from '../../../workspaces/removal/local-orphaned-worktree-cleanup'
 import { recoverPartialLocalWorktreeRemoval } from '../../../workspaces/removal/local-worktree-removal-recovery'
@@ -134,7 +136,11 @@ export async function finishLocalWorktreeRemoval({
           checkoutDeleteSignal,
           guard.markerOptions
         )
-        await pruneGitWorktrees({ cwd: repo.path, ...localWorktreeGitOptions }).catch(() => {})
+        await removeMissingWorktreeRegistration(
+          repo.path,
+          canonicalWorktreePath,
+          localWorktreeGitOptions
+        ).catch(() => {})
         await purgeRemoved(false)
         removalCompleted = true
         return {}

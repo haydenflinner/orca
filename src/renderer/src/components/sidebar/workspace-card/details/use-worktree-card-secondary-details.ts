@@ -89,11 +89,9 @@ export function useWorktreeCardSecondaryDetails({
     showInlineAgentList &&
     agentActivityDisplayMode === 'compact' &&
     inlineAgentRows.length > 0
-  const { compactRootListExpanded } = useWorktreeAgentExpansionState(
-    worktree.id,
-    worktree.hostId,
-    canFoldInV2
-  )
+  const { compactRootListExpanded } = useWorktreeAgentExpansionState(worktree.id, worktree.hostId, {
+    enabled: canFoldInV2
+  })
   const pickingSendTarget = useIsWorktreePickingSendTarget(worktree.id, canFoldInV2)
   // Why: must match WorktreeCardAgentsGate's fold, which unfolds while picking a send target.
   const foldedInNewStyle = canFoldInV2 && !pickingSendTarget && !compactRootListExpanded

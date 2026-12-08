@@ -13,6 +13,8 @@ import type { NoticeHostContext } from '../hosts/host-labels'
 import type { RenderableFolderWorkspace } from '../folders/folder-workspace-lanes'
 import type {
   FolderWorkspaceRow,
+  ImportedWorktreesCardCandidate,
+  ImportedWorktreesCardRow,
   NewExternalWorktreesInboxCandidate,
   NewExternalWorktreesInboxRow,
   PendingCreationRef,

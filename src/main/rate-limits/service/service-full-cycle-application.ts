@@ -2,6 +2,7 @@ import { RateLimitServiceFullCyclePreparation } from './service-full-cycle-prepa
 import { settleSiblingProviderResult } from './service-sibling-provider-result'
 import { hasKnownProvenanceChange } from './service-result-policy'
 import { resolveMuseCycleState, startMuseUsageFetch } from './service-muse-usage-fetch'
+import { isZcodeUsageCredentialCurrent } from '../providers/zcode/zcode-usage-credentials'
 import { resolveZcodeCycleState } from './service-zcode-cycle-resolution'
 import { resolveDeepSeekCycleState, startDeepSeekUsageFetch } from './service-deepseek-usage-fetch'
 import { startCopilotUsageFetch } from './service-copilot-usage-fetch'
@@ -230,6 +231,7 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
       shouldApply: shouldApplyZcode,
       configChanged: zcodeConfigChanged,
       settled: zcodeSettled,
+      credentialCurrent: isZcodeUsageCredentialCurrent,
       previous: previousState.zcode,
       current: this.state.zcode,
       applyStalePolicy: (fresh, prev) => this.applyStalePolicy(fresh, prev),

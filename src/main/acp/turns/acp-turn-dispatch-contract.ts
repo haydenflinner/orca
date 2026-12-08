@@ -5,47 +5,50 @@ import type { AcpDialect } from '../acp-dialects/acp-dialect'
 import type { AcpAgentError } from '../transport/acp-errors'
 import type { AcpStructuredConnection } from '../process/acp-structured-connection'
 import type { AcpStructuredLane } from '../journal/acp-structured-lane'
+import type { AgentJournalAnsweredTurnIdentity } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { ContentBlock } from '../generated/acp-protocol.generated'
 
-/** An admitted send awaiting the provider; `side` asks for the agent's read-only chain. */
-export type AcpSend = {
-  clientMessageId: string
-  prompt: ContentBlock[]
-  requestedAt: number
-  side?: boolean
-  /** Host-owned prompts (compaction) reject mid-turn joins: steers queue and cancel. */
-  exclusive?: boolean
-}
-
 export type AcpDispatchSettlement = { clientMessageId: string } & (
-  | { providerIdentity: AgentJournalItemIdentity }
+  | {
+      providerIdentity: AgentJournalItemIdentity
+      answeredInTurn?: AgentJournalAnsweredTurnIdentity
+    }
   | ({ state: 'rejected' } & AgentJournalDispatchRejection)
   | { state: 'unknown'; reason: string }
 )
+
+// `adopted`: an earlier app's prompt, whose acceptance no replay settles.
+export type AcpTurnSend = {
+  clientMessageId: string
+  prompt: ContentBlock[]
+  requestedAt: number
+  /** A side send reads the session beside the main lane; `sentAs: 'side'` marks it. */
+  side?: boolean
+  adopted?: true
+}
+export type AcpSteerMode = 'mail' | 'steer' | 'cancel'
 
 export type AcpStructuredTurnsDeps = {
   connection: Pick<AcpStructuredConnection, 'prompt' | 'cancel' | 'requestExtension'>
   steeringSessionId?: string
   withdrawRequests: () => void
   /** Withdraw requests the agent abandoned when this prompt answered. */
-  withdrawPromptRequests?: (clientMessageId: string) => void
+  withdrawPromptRequests: (clientMessageId: string) => void
   lane: AcpStructuredLane
-  dialect?: AcpDialect
   agentName: string
+  dialect?: AcpDialect
   /** The agent takes concurrent prompts on a named side chain ("cognition.ai/chains"). */
   chains?: boolean
   /** The agent steers the running turn with a concurrent prompt ("cognition.ai/midTurnPrompts"). */
   midTurnPrompts?: boolean
-  /** The agent's own command for /compact. */
   compactCommand?: string
   now: () => number
   settle: (settlement: AcpDispatchSettlement) => void
   /** Replace the child so the next send reopens the session. */
   sessionLost: (error: Error) => void
-  /** The agent had no model for the prompt, which it may word like a sign-in failure. */
-  modelRefusal?: (error: AcpAgentError) => SubmissionRejectionFact | undefined
-  /** A lost session may be kept when a fresh session cannot have poisoned it. */
   keepSessionAfterLoss?: (error: Error) => boolean
   cancelGraceMs?: number
-  onCancelTimeout?: (clientMessageId: string) => void
+  onCancelTimeout?: (reason: string) => void
+  /** The agent had no model for the prompt, which it may word like a sign-in failure. */
+  modelRefusal?: (error: AcpAgentError) => SubmissionRejectionFact | undefined
 }

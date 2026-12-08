@@ -87,7 +87,8 @@ describe('getCollapsibleSectionHeaderKeys', () => {
       type: 'pending-creation',
       key: 'pending:c1',
       creationId: 'c1',
-      repo: local
+      repo: local,
+      groupDepth: 0
     }
     const rows = addHostSectionRows({
       rows: [header, pending],

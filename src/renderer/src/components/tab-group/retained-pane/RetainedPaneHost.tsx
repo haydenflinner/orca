@@ -3,6 +3,7 @@ import { SYNC_FIT_PANES_EVENT } from '@/constants/terminal'
 import { agentTintStyle, type AgentTint } from '@/lib/agent-tint/agent-tint'
 import { tabGroupBodyAnchorName } from './tab-group-body-anchor'
 import { subscribeTabGroupBodyRect, type TabGroupBodyRect } from './tab-group-body-geometry'
+import { UNFOCUSED_SPLIT_GROUP_OPACITY } from '../panel/split-group-dim'
 import { useTabGroupOverlayFrame } from './use-tab-group-overlay-frame'
 
 const HAS_CSS_ANCHOR_POSITIONING =
