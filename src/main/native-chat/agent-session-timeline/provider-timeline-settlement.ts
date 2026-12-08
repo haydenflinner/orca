@@ -31,6 +31,7 @@ export type ProviderTimelineTurnEnd =
       /** Unknown end times remain absent. */
       completedAt?: number
       outcome?: AgentJournalTurnLifecycle['outcome']
+      steered?: true
       durationMs?: number
       /** The provider's own name for this turn, reported with its end. */
       providerTurnId?: string
@@ -55,6 +56,7 @@ export function endedProviderTimelineTurn(
     turnId,
     state: end.state,
     ...(end.outcome !== undefined ? { outcome: end.outcome } : {}),
+    ...(end.steered ? { steered: true as const } : {}),
     ...opened,
     ...(end.completedAt !== undefined ? { completedAt: end.completedAt } : {}),
     ...(end.durationMs !== undefined ? { durationMs: end.durationMs } : {}),

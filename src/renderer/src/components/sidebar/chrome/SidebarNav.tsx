@@ -8,7 +8,6 @@ import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
 import { useMobileSidebarOnboardingBadge } from './mobile-sidebar-onboarding-badge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { SetupGuideSidebarEntry } from '../../setup-guide/SetupGuideSidebarEntry'
-import { SidebarTaskNavButton } from './SidebarTaskNavButton'
 import {
   HideSidebarMenu,
   SIDEBAR_NAV_DIMMED_ICON_CLASS_NAME,
@@ -30,7 +29,8 @@ export function shouldShowSearchButton(
 export function shouldShowMobileButton(
   settings: Partial<Pick<GlobalSettings, 'showMobileButton'>> | null | undefined
 ): boolean {
-  return settings?.showMobileButton !== false
+  // Default-off: existing profiles without a choice were migrated to an explicit true on load.
+  return settings?.showMobileButton === true
 }
 
 export function shouldShowAutomationsButton(
@@ -59,6 +59,13 @@ export function shouldShowAgentDashboardButton(
 
 const AgentDashboardSidebarEntry = lazyWithRetry(
   () => import('../../dashboard/sidebar/AgentDashboardSidebarEntry')
+)
+const LazySidebarTaskNavButton = lazyWithRetry(
+  () =>
+    import('./SidebarTaskNavButton').then((module) => ({
+      default: module.SidebarTaskNavButton
+    })),
+  { reloadKey: 'sidebar-task-nav-button' }
 )
 
 const SidebarNav = React.memo(function SidebarNav() {
@@ -158,7 +165,11 @@ const SidebarNav = React.memo(function SidebarNav() {
         </ContextMenu>
       ) : null}
       <SetupGuideSidebarEntry />
-      {appRailVisible ? null : <SidebarTaskNavButton />}
+      {appRailVisible ? null : (
+        <React.Suspense fallback={null}>
+          <LazySidebarTaskNavButton />
+        </React.Suspense>
+      )}
       {showArtifactsButton && !appRailVisible ? (
         <ContextMenu>
           <ContextMenuTrigger asChild>

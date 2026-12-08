@@ -1,14 +1,23 @@
 import React from 'react'
 import type { VirtualItem } from '@tanstack/react-virtual'
+import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import type { Row } from '../../../../../../shared/sidebar-list/row-types'
 import { getVirtualRowTransform } from '../viewport/virtual-rows'
 import { PendingWorktreeRow } from './PendingWorktreeRow'
-import ImportedWorktreesVisibilityLine from '../listing/ImportedWorktreesVisibilityLine'
-import NewExternalWorktreesInboxLine from '../listing/NewExternalWorktreesInboxLine'
 import type { ImportedWorktreeCardActionState } from '../listing/imported-worktrees-card-actions'
 import type { NewExternalWorktreesInboxActionState } from '../listing/new-external-worktrees-inbox-actions'
 import { getWorktreeCardSurfaceInset } from './indentation'
 import { cn } from '@/lib/class-names'
+
+const LazyImportedWorktreesVisibilityLine = lazyWithRetry(
+  () => import('../listing/ImportedWorktreesVisibilityLine'),
+  { reloadKey: 'imported-worktrees-visibility-line' }
+)
+
+const LazyNewExternalWorktreesInboxLine = lazyWithRetry(
+  () => import('../listing/NewExternalWorktreesInboxLine'),
+  { reloadKey: 'new-external-worktrees-inbox-line' }
+)
 
 type NoticeRowFrameProps = {
   vItem: VirtualItem
@@ -63,14 +72,16 @@ export function renderImportedWorktreesVirtualRow(args: {
       measureVirtualRowElement={args.measureVirtualRowElement}
       banded={args.sectionBanded}
     >
-      <ImportedWorktreesVisibilityLine
-        hostContextLabel={row.hostContextLabel}
-        hostContextHostId={row.hostContextHostId}
-        hiddenWorktrees={row.projects.flatMap((project) => project.hiddenWorktrees)}
-        pending={states.some((state) => state?.pending)}
-        error={states.find((state) => state?.error)?.error ?? null}
-        onShow={() => row.projects.forEach((project) => args.onShow(project.repo.id))}
-      />
+      <React.Suspense fallback={null}>
+        <LazyImportedWorktreesVisibilityLine
+          hostContextLabel={row.hostContextLabel}
+          hostContextHostId={row.hostContextHostId}
+          hiddenWorktrees={row.projects.flatMap((project) => project.hiddenWorktrees)}
+          pending={states.some((state) => state?.pending)}
+          error={states.find((state) => state?.error)?.error ?? null}
+          onShow={() => row.projects.forEach((project) => args.onShow(project.repo.id))}
+        />
+      </React.Suspense>
     </NoticeRowFrame>
   )
 }
@@ -93,16 +104,18 @@ export function renderNewExternalWorktreesInboxVirtualRow(args: {
       banded={args.sectionBanded}
       indentLeft={getWorktreeCardSurfaceInset({ isGrouped: true, groupDepth: row.groupDepth })}
     >
-      <NewExternalWorktreesInboxLine
-        repoDisplayName={row.repo.displayName}
-        hostContextLabel={row.hostContextLabel}
-        hostContextHostId={row.hostContextHostId}
-        inboxCount={row.inboxWorktrees.length}
-        pending={actionState?.pending ?? false}
-        error={actionState?.error ?? null}
-        onReview={() => args.onReview(row.repo)}
-        onSuppress={() => args.onSuppress(row.repo.id)}
-      />
+      <React.Suspense fallback={null}>
+        <LazyNewExternalWorktreesInboxLine
+          repoDisplayName={row.repo.displayName}
+          hostContextLabel={row.hostContextLabel}
+          hostContextHostId={row.hostContextHostId}
+          inboxCount={row.inboxWorktrees.length}
+          pending={actionState?.pending ?? false}
+          error={actionState?.error ?? null}
+          onReview={() => args.onReview(row.repo)}
+          onSuppress={() => args.onSuppress(row.repo.id)}
+        />
+      </React.Suspense>
     </NoticeRowFrame>
   )
 }

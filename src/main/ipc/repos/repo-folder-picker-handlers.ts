@@ -26,7 +26,8 @@ function newestLocalProjectParent(store: Pick<Store, 'getRepos'>): string | unde
 
 export function registerRepoFolderPickerHandlers(
   mainWindow: BrowserWindow,
-  store: Pick<Store, 'getRepos' | 'getUI' | 'updateUI'>
+  store: Pick<Store, 'getRepos' | 'getUI' | 'updateUI'>,
+  ipc: Pick<typeof ipcMain, 'handle'> = ipcMain
 ): void {
   const projectPickerOptions = (properties: OpenDialogOptions['properties']): OpenDialogOptions => {
     // A moved or deleted path is ignored by the OS dialog, which falls back to its default.
@@ -40,7 +41,7 @@ export function registerRepoFolderPickerHandlers(
     }
   }
 
-  ipcMain.handle('repos:pickFolder', async () => {
+  ipc.handle('repos:pickFolder', async () => {
     const result = await showSingleFlightOpenDialog(
       projectPickerOptions(['openDirectory']),
       mainWindow
@@ -52,7 +53,7 @@ export function registerRepoFolderPickerHandlers(
     return result.filePaths[0]
   })
 
-  ipcMain.handle('repos:pickFolders', async () => {
+  ipc.handle('repos:pickFolders', async () => {
     const result = await showSingleFlightOpenDialog(
       projectPickerOptions(['openDirectory', 'multiSelections']),
       mainWindow
@@ -65,7 +66,7 @@ export function registerRepoFolderPickerHandlers(
   })
 
   // Clone destinations need a generic picker because they may not contain a Git repo.
-  ipcMain.handle('repos:pickDirectory', async () => {
+  ipc.handle('repos:pickDirectory', async () => {
     const result = await showSingleFlightOpenDialog(
       // macOS creates typed partial paths when directory creation is enabled; defer creation to submit.
       projectPickerOptions(['openDirectory']),

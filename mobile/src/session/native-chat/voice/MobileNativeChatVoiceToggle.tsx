@@ -1,9 +1,9 @@
 import { Pressable, Text, View } from 'react-native'
 import { AudioLines, Volume2 } from 'lucide-react-native'
 import { useMobileTranslation } from '../../../i18n/use-mobile-translation'
-import { colors, spacing, typography } from '../../../theme/mobile-theme'
-import { themedStyleSheet } from '../../../theme/themed-styles'
-import { useMobileColorScheme } from '../../../theme/use-mobile-color-scheme'
+import { spacing, typography } from '../../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../../theme/themed-styles'
+import { useMobileColors } from '../../../theme/use-mobile-color-scheme'
 import {
   COMPOSER_CONTROL_HIT_SLOP,
   composerInputStyles as inputStyles
@@ -18,7 +18,8 @@ export function MobileNativeChatVoiceToggle({
 }: {
   control: MobileNativeChatVoiceControl
 }): React.JSX.Element {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   // Focus taken from the field closes the keyboard; keep taps on this control from doing so.
   const keepsField = useKeyboardPersistingTaps('always')
@@ -67,7 +68,7 @@ export function MobileNativeChatVoiceToggle({
   )
 }
 
-const styles = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet((colors) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

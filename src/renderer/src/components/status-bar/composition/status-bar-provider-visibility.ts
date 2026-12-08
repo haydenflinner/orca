@@ -1,4 +1,7 @@
+import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
+import { isTuiAgentEnabled } from '../../../../../shared/agent-launch/catalog/tui-agent-selection'
 import type {
+  AntigravityAccountUsage,
   ProviderRateLimits,
   RateLimitState
 } from '../../../../../shared/agent-usage/rate-limits/rate-limit-types'
@@ -12,8 +15,6 @@ export type UsageProviderSettings = Pick<
   | 'opencodeSessionCookie'
   | 'geminiCliOAuthEnabled'
 > & {
-  // Antigravity setup is a checked item plus PATH detection; agy usage needs no Gemini OAuth.
-  antigravityUsageConfigured: boolean
   // Why: MiniMax/Grok sign-in live on disk, not in settings; main sets these each poll.
   minimaxCookieConfigured: boolean
   minimaxApiKeyConfigured: boolean
@@ -23,36 +24,11 @@ export type UsageProviderSettings = Pick<
   opencodeGoApiKeyConfigured: boolean
   grokAuthConfigured: boolean
   cursorAuthConfigured: boolean
+  copilotAuthConfigured: boolean
+  deepseekApiKeyConfigured?: boolean
+  // Derived in the status bar from PATH detection, saved accounts, or remote sign-out status.
+  antigravityConfigured?: boolean
   devinAuthConfigured: boolean
-}
-
-/** Main reports credential presence on the rate-limit state; fold it into the settings view once. */
-export function resolveUsageProviderSettings(
-  settings: Partial<GlobalSettings> | null | undefined,
-  remoteOwned: boolean,
-  antigravityUsageConfigured: boolean,
-  rateLimits: Pick<
-    RateLimitState,
-    | 'minimaxCookieConfigured'
-    | 'minimaxApiKeyConfigured'
-    | 'opencodeGoApiKeyConfigured'
-    | 'grokAuthConfigured'
-    | 'cursorAuthConfigured'
-    | 'zcodePlanApiKeyConfigured'
-    | 'devinAuthConfigured'
-  >
-) {
-  return {
-    ...(remoteOwned ? {} : settings),
-    antigravityUsageConfigured,
-    minimaxCookieConfigured: rateLimits.minimaxCookieConfigured,
-    minimaxApiKeyConfigured: rateLimits.minimaxApiKeyConfigured,
-    opencodeGoApiKeyConfigured: rateLimits.opencodeGoApiKeyConfigured,
-    grokAuthConfigured: rateLimits.grokAuthConfigured,
-    cursorAuthConfigured: rateLimits.cursorAuthConfigured,
-    zcodePlanApiKeyConfigured: rateLimits.zcodePlanApiKeyConfigured === true,
-    devinAuthConfigured: rateLimits.devinAuthConfigured
-  }
 }
 
 type UsageProviderSnapshots = {
@@ -61,13 +37,15 @@ type UsageProviderSnapshots = {
   gemini: ProviderRateLimits | null | undefined
   opencodeGo: ProviderRateLimits | null | undefined
   kimi: ProviderRateLimits | null | undefined
-  antigravity: ProviderRateLimits | null | undefined
   minimax: ProviderRateLimits | null | undefined
   grok: ProviderRateLimits | null | undefined
+  antigravity?: ProviderRateLimits | null
   cursor: ProviderRateLimits | null | undefined
+  copilot?: ProviderRateLimits | null
   zcode?: ProviderRateLimits | null
   muse?: ProviderRateLimits | null
   devin?: ProviderRateLimits | null
+  deepseek?: ProviderRateLimits | null
 }
 
 type UsageProviderId = ProviderRateLimits['provider']
@@ -99,13 +77,15 @@ export function hasUsageProviderSettings(
     settings?.geminiCliOAuthEnabled === true ||
     Boolean(settings?.opencodeSessionCookie?.trim()) ||
     settings?.opencodeGoApiKeyConfigured === true ||
-    settings?.antigravityUsageConfigured === true ||
     settings?.minimaxCookieConfigured === true ||
     settings?.minimaxApiKeyConfigured === true ||
     settings?.grokAuthConfigured === true ||
     settings?.cursorAuthConfigured === true ||
+    settings?.copilotAuthConfigured === true ||
     settings?.zcodePlanApiKeyConfigured === true ||
-    settings?.devinAuthConfigured === true
+    settings?.deepseekApiKeyConfigured === true ||
+    settings?.devinAuthConfigured === true ||
+    settings?.antigravityConfigured === true
   )
 }
 
@@ -131,10 +111,6 @@ export function hasUsageProviderSettingsForProvider(
       settings.opencodeGoApiKeyConfigured === true
     )
   }
-  if (providerId === 'antigravity') {
-    // The agy probe needs only the PATH-gated checked item, independent of Gemini OAuth.
-    return settings.antigravityUsageConfigured === true
-  }
   if (providerId === 'minimax') {
     return settings.minimaxCookieConfigured === true || settings.minimaxApiKeyConfigured === true
   }
@@ -144,11 +120,20 @@ export function hasUsageProviderSettingsForProvider(
   if (providerId === 'cursor') {
     return settings.cursorAuthConfigured === true
   }
+  if (providerId === 'copilot') {
+    return settings.copilotAuthConfigured === true
+  }
   if (providerId === 'zcode') {
     return settings.zcodePlanApiKeyConfigured === true
   }
+  if (providerId === 'deepseek') {
+    return settings.deepseekApiKeyConfigured === true
+  }
   if (providerId === 'devin') {
     return settings.devinAuthConfigured === true
+  }
+  if (providerId === 'antigravity') {
+    return settings.antigravityConfigured === true
   }
   return false
 }
@@ -160,12 +145,77 @@ export function createPendingProviderSnapshot(providerId: UsageProviderId): Prov
     weekly: null,
     ...(providerId === 'opencode-go' ? { monthly: null } : {}),
     // Bucket-backed providers need bucket-shaped pending skeletons to avoid layout changes on their first reading.
-    ...(providerId === 'gemini' || providerId === 'cursor' || providerId === 'antigravity'
+    ...(providerId === 'gemini' || providerId === 'cursor' || providerId === 'copilot'
       ? { buckets: [] }
       : {}),
     updatedAt: 0,
     error: null,
     status: 'fetching'
+  }
+}
+
+export function isAntigravityUsageConfigured(options: {
+  remoteOwned: boolean
+  isWslOwner: boolean
+  detectedAgentIds: readonly TuiAgent[] | null
+  disabledTuiAgents: readonly TuiAgent[] | undefined
+  antigravity: ProviderRateLimits | null | undefined
+  antigravityAccounts: readonly AntigravityAccountUsage[] | undefined
+}): boolean {
+  const hasAccounts = (options.antigravityAccounts?.length ?? 0) > 0
+  if (options.remoteOwned && !options.isWslOwner) {
+    // Remote hosts publish providerDisabledUsageSnapshot (unavailable, updatedAt 0, no error/metadata) when disabled.
+    const remoteDisabled =
+      options.antigravity?.status === 'unavailable' &&
+      options.antigravity.updatedAt === 0 &&
+      options.antigravity.error === null &&
+      options.antigravity.usageMetadata === undefined
+    if (remoteDisabled) {
+      return false
+    }
+    return hasAccounts || options.antigravity?.usageMetadata?.failureKind === 'missing-credentials'
+  }
+  if (!isTuiAgentEnabled('antigravity', options.disabledTuiAgents)) {
+    return false
+  }
+  if (options.isWslOwner) {
+    return hasAccounts
+  }
+  // If the displayed runtime proved agy is missing, do not let another runtime's PATH detection override it.
+  if (options.antigravity?.usageMetadata?.failureKind === 'cli-unavailable' && !hasAccounts) {
+    return false
+  }
+  return options.detectedAgentIds?.includes('antigravity') === true || hasAccounts
+}
+
+export function buildStatusBarUsageSettings(options: {
+  rateLimits: RateLimitState
+  settings: GlobalSettings | null | undefined
+  remoteOwned: boolean
+  isWslOwner: boolean
+  detectedAgentIds: readonly TuiAgent[] | null
+}): Partial<UsageProviderSettings> {
+  const { rateLimits, settings, remoteOwned } = options
+  // Use owner-specific durable setup flags; viewer credentials cannot establish remote configuration.
+  return {
+    ...(remoteOwned ? {} : settings),
+    minimaxCookieConfigured: rateLimits.minimaxCookieConfigured,
+    minimaxApiKeyConfigured: rateLimits.minimaxApiKeyConfigured,
+    opencodeGoApiKeyConfigured: rateLimits.opencodeGoApiKeyConfigured,
+    grokAuthConfigured: rateLimits.grokAuthConfigured,
+    cursorAuthConfigured: rateLimits.cursorAuthConfigured,
+    copilotAuthConfigured: rateLimits.copilotAuthConfigured,
+    zcodePlanApiKeyConfigured: rateLimits.zcodePlanApiKeyConfigured,
+    deepseekApiKeyConfigured: rateLimits.deepseekApiKeyConfigured,
+    devinAuthConfigured: rateLimits.devinAuthConfigured,
+    antigravityConfigured: isAntigravityUsageConfigured({
+      remoteOwned,
+      isWslOwner: options.isWslOwner,
+      detectedAgentIds: options.detectedAgentIds,
+      disabledTuiAgents: settings?.disabledTuiAgents,
+      antigravity: rateLimits.antigravity,
+      antigravityAccounts: rateLimits.antigravityAccounts
+    })
   }
 }
 
@@ -192,22 +242,23 @@ export function isUsageEmptyState(
     return false
   }
   // System-default Claude/Codex have no saved account row; wait for snapshots before proposing setup.
-  const antigravitySnapshotPending =
-    hasUsageProviderSettingsForProvider('antigravity', settings) &&
-    isProviderSnapshotPending(providers.antigravity)
   if (
     isProviderSnapshotPending(providers.claude) ||
     isProviderSnapshotPending(providers.codex) ||
     isProviderSnapshotPending(providers.gemini) ||
     isProviderSnapshotPending(providers.opencodeGo) ||
     isProviderSnapshotPending(providers.kimi) ||
-    antigravitySnapshotPending ||
     isProviderSnapshotPending(providers.minimax) ||
     isProviderSnapshotPending(providers.grok) ||
     isProviderSnapshotPending(providers.cursor) ||
+    (providers.copilot !== undefined && isProviderSnapshotPending(providers.copilot)) ||
+    (providers.antigravity !== undefined &&
+      providers.antigravity !== null &&
+      isProviderSnapshotPending(providers.antigravity)) ||
     (providers.zcode !== undefined && isProviderSnapshotPending(providers.zcode)) ||
     (providers.muse !== undefined && isProviderSnapshotPending(providers.muse)) ||
-    (providers.devin !== undefined && isProviderSnapshotPending(providers.devin))
+    (providers.devin !== undefined && isProviderSnapshotPending(providers.devin)) ||
+    (providers.deepseek !== undefined && isProviderSnapshotPending(providers.deepseek))
   ) {
     return false
   }
@@ -218,12 +269,32 @@ export function isUsageEmptyState(
     !isProviderConfigured(providers.gemini) &&
     !isProviderConfigured(providers.opencodeGo) &&
     !isProviderConfigured(providers.kimi) &&
-    !isProviderConfigured(providers.antigravity) &&
     !isProviderConfigured(providers.minimax) &&
     !isProviderConfigured(providers.grok) &&
+    !isProviderConfigured(providers.antigravity) &&
     !isProviderConfigured(providers.cursor) &&
+    !isProviderConfigured(providers.copilot) &&
     !isProviderConfigured(providers.zcode) &&
     !isProviderConfigured(providers.muse) &&
-    !isProviderConfigured(providers.devin)
+    !isProviderConfigured(providers.devin) &&
+    !isProviderConfigured(providers.deepseek)
   )
+}
+
+export function isAnyUsageProviderFetching(providers: UsageProviderSnapshots): boolean {
+  return [
+    providers.claude,
+    providers.codex,
+    providers.opencodeGo,
+    providers.kimi,
+    providers.antigravity,
+    providers.minimax,
+    providers.grok,
+    providers.cursor,
+    providers.copilot,
+    providers.zcode,
+    providers.muse,
+    providers.deepseek,
+    providers.devin
+  ].some((provider) => provider?.status === 'fetching')
 }

@@ -4,6 +4,11 @@ import { useTranslate } from '@/i18n/use-translate'
 import { NATIVE_CHAT_TURN_DIFF_SETTING_SECTION_ID } from '../../../settings/chat/native-chat-turn-diff-setting-target'
 import { DiffLineCounts } from '../../../right-sidebar/source-control/listing/diff-line-counts'
 import { NativeChatDiffCard } from './NativeChatDiffCard'
+import { warmNativeChatDiffHighlighter } from './native-chat-diff-worker-pool'
+import { NativeChatFileCard, nativeChatFileType } from '../../files/NativeChatFileCard'
+import { useNativeChatChangedFileOpen } from '../../files/use-native-chat-changed-file-open'
+import { useNativeChatFileOpen } from '../../links/actions/native-chat-link-click-context'
+import { getRelativePathInsideRoot } from '@/lib/path'
 import { NativeChatExpandable } from '../../messages/disclosure/NativeChatExpandable'
 import {
   NativeChatCardHideButton,
@@ -17,6 +22,7 @@ import {
   type NativeChatTurnDiff,
   type NativeChatTurnDiffFile
 } from '../../../../../../shared/native-chat/tools/native-chat-turn-diffs'
+import { visibleWithOverflow } from '../../../../../../shared/list-overflow'
 import { useNativeChatTurnDiffGitState } from './use-native-chat-turn-diff-git-state'
 
 function TurnDiffFilePatches({ file }: { file: NativeChatTurnDiffFile }): React.JSX.Element {
@@ -50,31 +56,55 @@ function TurnDiffFileRow({
   const name = nativeChatEditFileBaseName(file.path)
   const disclosureKey = `turn-diff:${file.edits[0]?.target.messageId}:${file.path}`
   const { open, setOpen } = useNativeChatDisclosure(disclosureKey, false)
+  // Deleted by this turn: nothing to open, though the chevron still shows what it removed.
+  const openAction = useNativeChatChangedFileOpen(file.path, !file.deleted)
+  const worktreePath = useNativeChatFileOpen()?.worktreePath ?? null
+  // Agents often name files absolutely; the chat's own directory is noise in a narrow row.
+  const shownPath = getRelativePathInsideRoot(file.path, worktreePath) ?? file.path
   return (
     <div>
-      <Button
-        variant="ghost"
-        size="xs"
-        className="w-full min-w-0 justify-start"
-        aria-expanded={open}
-        aria-label={`${file.path} +${file.added} -${file.removed}`}
-        title={file.path}
-        onClick={() => setOpen(!open)}
-      >
-        <ChevronRight aria-hidden className={open ? 'size-3.5 rotate-90' : 'size-3.5'} />
-        <span className="max-w-2/3 shrink-0 truncate font-mono text-chat-foreground">{name}</span>
-        <span aria-hidden className="min-w-0 flex-1 truncate text-right font-mono">
-          {file.path.slice(0, -name.length)}
-        </span>
-        <DiffLineCounts added={file.added} removed={file.removed} />
-        {uncommitted ? (
-          <span className="shrink-0 text-chat-warning">
-            {diverged
-              ? t('components.native-chat.turnDiff.fileDiverged', 'uncommitted · changed')
-              : t('components.native-chat.turnDiff.fileUncommitted', 'uncommitted')}
-          </span>
-        ) : null}
-      </Button>
+      <div className="flex min-w-0 items-center gap-0.5">
+        <NativeChatFileCard
+          variant="row"
+          path={file.path}
+          name={name}
+          detail={shownPath.slice(0, -name.length)}
+          meta={
+            <>
+              <DiffLineCounts added={file.added} removed={file.removed} />
+              <span>
+                {'· '}
+                {file.deleted
+                  ? t('components.native-chat.turnDiff.deleted', 'Deleted')
+                  : nativeChatFileType(file.path)}
+              </span>
+              {uncommitted ? (
+                <span className="shrink-0 text-chat-warning">
+                  {diverged
+                    ? t('components.native-chat.turnDiff.fileDiverged', 'uncommitted · changed')
+                    : t('components.native-chat.turnDiff.fileUncommitted', 'uncommitted')}
+                </span>
+              ) : null}
+            </>
+          }
+          action={openAction}
+        />
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="shrink-0"
+          aria-expanded={open}
+          aria-label={t('components.native-chat.turnDiff.showDiff', 'Show diff: {{path}}', {
+            path: file.path
+          })}
+          onClick={() => setOpen(!open)}
+          // Its patches open with the row, before a card of theirs could load the grammar.
+          onPointerEnter={() => warmNativeChatDiffHighlighter(file.path)}
+          onFocus={() => warmNativeChatDiffHighlighter(file.path)}
+        >
+          <ChevronRight aria-hidden className={open ? 'size-3.5 rotate-90' : 'size-3.5'} />
+        </Button>
+      </div>
       <NativeChatExpandable open={open}>
         <TurnDiffFilePatches file={file} />
       </NativeChatExpandable>
@@ -93,8 +123,6 @@ export function NativeChatTurnDiffRollup({
     `turn-diff-files:${diff.files[0]?.edits[0]?.target.messageId}`,
     false
   )
-  const files = showAll ? diff.files : diff.files.slice(0, NATIVE_CHAT_TURN_DIFF_FILE_LIMIT)
-  const remaining = diff.files.length - files.length
   const committedState =
     git === null || git.committedCount === 0
       ? null
@@ -103,6 +131,10 @@ export function NativeChatTurnDiffRollup({
         : git.allPushed === false
           ? t('components.native-chat.turnDiff.unpushed', 'committed · unpushed')
           : t('components.native-chat.turnDiff.committed', 'committed')
+  const { visible: files, hiddenCount: remaining } = visibleWithOverflow(
+    diff.files,
+    showAll ? diff.files.length : NATIVE_CHAT_TURN_DIFF_FILE_LIMIT
+  )
   return (
     <div
       className={`${NATIVE_CHAT_HIDEABLE_CARD_CLASS} rounded-lg border border-chat-code-border p-2 text-xs text-chat-foreground-faint`}
@@ -136,7 +168,7 @@ export function NativeChatTurnDiffRollup({
           )}
         />
       </div>
-      <div className="space-y-1">
+      <div className="space-y-0.5">
         {files.map((file) => (
           <TurnDiffFileRow
             key={file.path}

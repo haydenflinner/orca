@@ -3,7 +3,7 @@ import { SYNC_FIT_PANES_EVENT } from '@/constants/terminal'
 import { agentTintStyle, type AgentTint } from '@/lib/agent-tint/agent-tint'
 import { tabGroupBodyAnchorName } from './tab-group-body-anchor'
 import { subscribeTabGroupBodyRect, type TabGroupBodyRect } from './tab-group-body-geometry'
-import { UNFOCUSED_SPLIT_GROUP_OPACITY } from '../panel/split-group-dim'
+import { useTabGroupOverlayFrame } from './use-tab-group-overlay-frame'
 
 const HAS_CSS_ANCHOR_POSITIONING =
   typeof CSS !== 'undefined' &&
@@ -21,13 +21,16 @@ function shouldUseCssAnchorPositioning(): boolean {
 }
 
 type RetainedPaneHostProps = {
+  worktreeId: string
   groupId: string | undefined
   isVisible: boolean
   measureWhileHidden?: boolean
   fitTerminal?: boolean
-  /** Unfocused side of a split: overlays sit outside the group's DOM, so they take its dim here. */
-  dimmed?: boolean
+  /** Outside its group's DOM, so it carries the group's unfocused state for its own styling. */
+  unfocusedSplitGroup?: boolean
   onFocusOwningGroup?: (groupId: string) => void
+  /** Called with the host each time it turns visible, including when it mounts visible. */
+  onShown?: (host: HTMLElement) => void
   children: React.ReactNode
   'data-terminal-overlay-tab-id'?: string
   'data-structured-agent-session-overlay-tab-id'?: string
@@ -35,13 +38,15 @@ type RetainedPaneHostProps = {
 }
 
 export function RetainedPaneHost({
+  worktreeId,
   groupId,
   isVisible,
   measureWhileHidden = false,
   fitTerminal = false,
-  dimmed = false,
+  unfocusedSplitGroup = false,
   agentTint,
   onFocusOwningGroup,
+  onShown,
   children,
   ...identity
 }: RetainedPaneHostProps): React.JSX.Element {
@@ -98,7 +103,7 @@ export function RetainedPaneHost({
     }
   }, [anchorName, fitTerminal, isVisible, measuredFallbackRect])
 
-  const visibleOpacity = dimmed ? UNFOCUSED_SPLIT_GROUP_OPACITY : 1
+  const visibleOpacity = unfocusedSplitGroup ? UNFOCUSED_SPLIT_GROUP_OPACITY : 1
   const tintVars = useMemo(() => (agentTint ? agentTintStyle(agentTint) : undefined), [agentTint])
   const style: React.CSSProperties = useMemo(
     () =>
@@ -141,11 +146,18 @@ export function RetainedPaneHost({
             },
     [anchorName, isVisible, measuredFallbackRect, measureWhileHidden, visibleOpacity, tintVars]
   )
+  useLayoutEffect(() => {
+    if (isVisible && overlayRef.current) {
+      onShown?.(overlayRef.current)
+    }
+  }, [isVisible, onShown])
   const focusGroup = useCallback(() => {
     if (groupId !== undefined && onFocusOwningGroup) {
       onFocusOwningGroup(groupId)
     }
   }, [groupId, onFocusOwningGroup])
+
+  const paneFrame = useTabGroupOverlayFrame(worktreeId)
 
   return (
     <div
@@ -155,6 +167,8 @@ export function RetainedPaneHost({
       className="isolate z-10 min-h-0 min-w-0 overflow-hidden"
       data-retained-pane-host=""
       data-agent-tint={agentTint?.h}
+      data-unfocused-split-group={unfocusedSplitGroup ? '' : undefined}
+      {...paneFrame}
       {...identity}
       inert={!isVisible}
       aria-hidden={!isVisible}

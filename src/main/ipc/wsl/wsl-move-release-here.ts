@@ -28,7 +28,7 @@ import {
   wslMoveHostCopyOutcome
 } from '../../persistence/moving-wsl-projects/quiescence/wsl-move-host-copy-stop'
 import { beginWslMoveUndoRun } from '../../persistence/moving-wsl-projects/orchestration/wsl-move-running-moves'
-import { runWslMoveHostAutomationsExclusive } from '../../persistence/moving-wsl-projects/cutover-recovery/wsl-move-undo-host-automations'
+import { runWslMoveHostAutomationsExclusive } from '../../persistence/moving-wsl-projects/cutover-recovery/wsl-move-host-automations-lock'
 import { listEnvironments } from '../../../shared/remote-runtime/host-store/runtime-environment-store'
 import { wasWslHostKeptForPeers } from '../../wsl/host-lifecycle/wsl-host-kept-for-peers'
 
@@ -47,12 +47,15 @@ export async function releaseWslMovedProjectHere(
   userDataPath: string,
   ref: WslMoveProjectRef,
   unsavedWorkspaceIdsAsked: readonly string[],
-  createUndoPorts: () => WslMoveUndoPorts
+  createUndoPorts: () => WslMoveUndoPorts,
+  /** Hears the move found, for the undo's telemetry. */
+  onMove?: (move: WslMoveCutover) => void
 ): Promise<WslMoveUseLocallyResult> {
   const found = findWslMovedProjectMove(userDataPath, ref)
   if (!('move' in found)) {
     return found
   }
+  onMove?.(found.move)
   const result = await releaseWslMovesHere(
     userDataPath,
     [found.move],
@@ -72,11 +75,16 @@ export async function releaseWslMoveChainHere(
   userDataPath: string,
   distro: string,
   unsavedWorkspaceIdsAsked: readonly string[],
-  createUndoPorts: () => WslMoveUndoPorts
+  createUndoPorts: () => WslMoveUndoPorts,
+  /** Hears the newest move, for the restore's telemetry. */
+  onMove?: (move: WslMoveCutover) => void
 ): Promise<WslMoveUseLocallyResult> {
   const moves = listWslMoveCutoverChain(userDataPath, wslMoveJournalKey(distro))
     .filter((move) => WSL_MOVE_CUTOVER_PHASES.indexOf(move.phase) >= COMMITTED_FROM)
     .toReversed()
+  if (moves[0]) {
+    onMove?.(moves[0])
+  }
   return moves.length > 0
     ? releaseWslMovesHere(userDataPath, moves, unsavedWorkspaceIdsAsked, createUndoPorts)
     : { released: false, reason: 'not-moved' }
@@ -220,7 +228,7 @@ async function releaseOneMoveHere(
   const automations = (await ports.stopHostAutomations?.(move)) ?? {
     outcome: 'stopped',
     restore: async () => {},
-    applyHere: () => () => {}
+    applyHere: async () => async () => {}
   }
   if (automations.outcome !== 'stopped') {
     if (
@@ -258,12 +266,19 @@ async function releaseOneMoveHere(
       ...asleep
     }
   }
-  // Written here just before the release (the record keeps the choice), and undone if it refuses.
-  const revertHere = automations.applyHere()
+  // Written and flushed here before the release (the record keeps the choice), and undone if either refuses.
+  let revertHere: () => Promise<void>
+  try {
+    revertHere = await automations.applyHere()
+  } catch (error) {
+    console.warn('[wsl-move] Could not persist local automation states for undo:', error)
+    await automations.restore()
+    return { released: false, reason: 'failed', detail: 'local-automations', ...asleep }
+  }
   const release = releaseWslMove(userDataPath, move)
   if (!release.released) {
     try {
-      revertHere()
+      await revertHere()
     } finally {
       // The host's copies go back on even if putting the copies here back failed.
       await automations.restore()

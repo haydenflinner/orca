@@ -34,6 +34,7 @@ type BuildArgs = {
   settings: AppState['settings']
   projectActions: RepoHeaderProjectActions
   newCardStyle: boolean
+  newCardStyleV2: boolean
   session: WorktreeDragSession
   runtime: WorktreeDragRuntime
   primaryActive: ReturnType<typeof usePrimaryActiveWorktreeRow>
@@ -67,12 +68,12 @@ export function buildWorktreeVirtualRowContext(args: BuildArgs): WorktreeVirtual
     dragUnitsByRow: args.dragUnitsByRow,
     hiddenDragRanges: args.hiddenDragRanges,
     projection: args.projection,
+    newCardStyleV2: args.newCardStyleV2,
     activeFamilyRoots: args.activeFamilyRoots,
     renderRows: args.renderRows,
     sectionBandByRowIndex,
     firstHeaderIndex: args.firstHeaderIndex,
-    activeStickyHeaderIndexRef: args.virtualization.activeStickyHeaderIndexRef,
-    activeStickyHostIndexRef: args.virtualization.activeStickyHostIndexRef,
+    activeStickyRef: args.virtualization.activeStickyRef,
     measureVirtualRowElement: args.measureVirtualRowElement,
     groupBy: props.groupBy,
     workspaceStatuses: props.workspaceStatuses,

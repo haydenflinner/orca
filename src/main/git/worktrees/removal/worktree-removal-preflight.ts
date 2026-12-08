@@ -52,6 +52,8 @@ export async function assertWorktreeCleanForRemoval(
     ).catch(() => false)
   const { stdout } = await gitExecFileAsync(
     [
+      '-c',
+      'core.quotePath=false',
       'status',
       '--porcelain',
       '-z',

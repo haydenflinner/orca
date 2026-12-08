@@ -1,11 +1,15 @@
+import { cancelNativeChatReplyFrom } from '../reply/native-chat-reply-target'
 import {
   useCallback,
   useRef,
   type Dispatch,
   type KeyboardEvent,
   type KeyboardEventHandler,
+  type RefObject,
   type SetStateAction
 } from 'react'
+import { markdownKeyEdit } from '../../../../../../shared/native-chat/input/composer/native-chat-markdown-line-edits'
+import type { NativeChatComposerInput } from './native-chat-composer-input'
 import type { ComposerAutocomplete } from '../../../../../../shared/native-chat/input/composer/native-chat-composer-autocomplete'
 import type { NativeChatPickerItem } from '../../../../../../shared/native-chat/input/composer/native-chat-picker-items'
 import { isMacPlatform } from '../../pane/routing/native-chat-shortcut'
@@ -22,6 +26,7 @@ import {
 const DOUBLE_ENTER_STEER_WINDOW_MS = 500
 
 export type UseNativeChatComposerKeyDownArgs = {
+  inputRef?: RefObject<NativeChatComposerInput | null>
   autocomplete: ComposerAutocomplete
   mentionFiles: NativeChatMentionFiles
   completeMention: (path: string) => void
@@ -49,6 +54,7 @@ export type UseNativeChatComposerKeyDownArgs = {
 }
 
 export function useNativeChatComposerKeyDown({
+  inputRef,
   autocomplete,
   mentionFiles,
   completeMention,
@@ -135,7 +141,22 @@ export function useNativeChatComposerKeyDown({
 
       if (event.key === 'Escape') {
         event.preventDefault()
-        interrupt?.()
+        // With no picker open, Esc first drops a reply the message box holds, then interrupts.
+        if (!cancelNativeChatReplyFrom(event.target)) {
+          interrupt?.()
+        }
+        return
+      }
+      // An open picker keeps Shift+Tab for focus and Enter for its own choice; active recall keeps ArrowDown.
+      const recallingDown =
+        event.key === 'ArrowDown' &&
+        Boolean(recallRef.current && isNativeChatRecallActive(recallRef.current.position, draft))
+      if (
+        autocomplete.mode === 'none' &&
+        !recallingDown &&
+        applyMarkdownKey(event, inputRef?.current ?? null)
+      ) {
+        event.preventDefault()
         return
       }
       const modified = event.key === 'Enter' && (isMacPlatform() ? event.metaKey : event.ctrlKey)
@@ -217,6 +238,7 @@ export function useNativeChatComposerKeyDown({
       dispatchPickerCommand,
       draft,
       hasAttachments,
+      inputRef,
       interrupt,
       isComposing,
       mentionFiles,
@@ -228,4 +250,23 @@ export function useNativeChatComposerKeyDown({
       setDraft
     ]
   )
+}
+
+function applyMarkdownKey(
+  event: KeyboardEvent<HTMLElement>,
+  input: NativeChatComposerInput | null
+) {
+  const { key, shiftKey } = event
+  if (
+    (key !== 'Enter' && key !== 'Tab' && key !== 'ArrowDown' && key !== 'ArrowRight') ||
+    !input?.applyTextEdit ||
+    input.disabled
+  ) {
+    return false
+  }
+  if (event.altKey || event.metaKey || event.ctrlKey) {
+    return false
+  }
+  const edit = markdownKeyEdit(input.value, input.selectionStart, input.selectionEnd, key, shiftKey)
+  return edit !== null && input.applyTextEdit(edit)
 }
