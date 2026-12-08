@@ -1,5 +1,6 @@
-import type { Grammar } from 'shiki/core'
+import type { Grammar, LanguageRegistration } from 'shiki/core'
 import type { StateStack } from 'shiki/textmate'
+import { loadMimasTextMateGrammar } from '../monaco-languages/register-mimas'
 import { BoundedMap } from '../../../../shared/collections/bounded-map'
 import {
   COLD_GRAMMAR_LINE_ATTEMPTS,
@@ -52,6 +53,14 @@ const MAX_LOAD_ATTEMPTS = 3
 const LOAD_RETRY_DELAY_MS = 2000
 // Arbitrary fence labels must not grow the table without limit.
 const MAX_PENDING_LANGUAGES = 256
+
+// Grammars Orca vendors that shiki does not bundle, keyed by fence name.
+const VENDORED_LANGUAGE_LOADERS: Record<string, () => Promise<LanguageRegistration>> = {
+  lit: loadMimasTextMateGrammar,
+  mim: loadMimasTextMateGrammar,
+  mimas: loadMimasTextMateGrammar,
+  nina: loadMimasTextMateGrammar
+}
 
 type ThemeStacks = { light: StateStack; dark: StateStack }
 
@@ -251,6 +260,14 @@ function createSyntaxHighlighter(
 
 async function loadLanguage(key: string, attempts: number): Promise<SyntaxLanguageStatus> {
   try {
+    const vendoredLoader = VENDORED_LANGUAGE_LOADERS[key]
+    if (vendoredLoader) {
+      const [highlighter, registration] = await Promise.all([loadHighlighter(), vendoredLoader()])
+      await highlighter.core.loadLanguage(registration)
+      readyLanguages.set(key, createSyntaxHighlighter(highlighter, registration.name))
+      pendingLanguages.delete(key)
+      return 'ready'
+    }
     const { bundledLanguagesInfo } = await import('shiki/langs')
     const info = bundledLanguagesInfo.find(
       (language) => language.id === key || language.aliases?.includes(key)
