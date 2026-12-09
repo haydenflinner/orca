@@ -536,9 +536,9 @@ describe('dedicated bot worktree qualification and human-only fast path', () => 
       expect(evalAt(await collectOne(wt, branch, now8d), now8d)).toEqual(kept)
     }
 
-    // Ignored-only bot worktree triggers ignored-files yet is removed under default policy.
+    // Ignored-only bot worktree is not blocked by gitignored files and is removed cleanly.
     const ignored = await collectOne(ignoredOnly, 'refs/heads/bot/ignored', now8d)
-    expect(ignored.workspace.input.blockers).toContain('ignored-files')
+    expect(ignored.workspace.input.blockers).not.toContain('ignored-files')
     expect(await removeOne(ignored)).toEqual({ outcome: 'removed', reason: 'bot-workspace' })
     expect(existsSync(ignoredOnly.worktreePath)).toBe(false)
 
