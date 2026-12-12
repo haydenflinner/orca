@@ -75,7 +75,7 @@ const libStore = (): string =>
   join(repo, '.git', 'worktrees', 'feature', 'modules', 'third_party', 'lib')
 
 async function expectRemoved(): Promise<void> {
-  await expect(assertWorktreeCleanForRemoval(worktree)).resolves.toBeUndefined()
+  await expect(assertWorktreeCleanForRemoval(worktree)).resolves.toEqual([])
   await removeWorktree(repo, worktree, false)
   expect(existsSync(worktree)).toBe(false)
   expect(existsSync(join(repo, '.git', 'worktrees', 'feature'))).toBe(false)
@@ -291,7 +291,7 @@ describe.skipIf(process.platform === 'win32')(
     })
 
     it('keeps uncommitted submodule edits made after the pre-teardown check', async () => {
-      await expect(assertWorktreeCleanForRemoval(worktree)).resolves.toBeUndefined()
+      await expect(assertWorktreeCleanForRemoval(worktree)).resolves.toEqual([])
       await writeFile(join(nested, 'late.txt'), 'late\n')
 
       await expect(removeWorktree(repo, worktree, false)).rejects.toThrow(

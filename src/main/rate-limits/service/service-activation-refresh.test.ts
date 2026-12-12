@@ -68,6 +68,12 @@ vi.mock('../../minimax/minimax-cookie-store', () => ({
 }))
 vi.mock('../../minimax/minimax-api-key-store', () => ({ hasMiniMaxApiKey: async () => false }))
 vi.mock('../../zcode/zcode-plan-api-key-store', () => ({ hasZcodePlanApiKey: async () => false }))
+vi.mock('../providers/devin/devin-credentials', () => ({
+  readDevinCredentials: async () => ({ status: 'missing' })
+}))
+vi.mock('../providers/devin/devin-usage-fetcher', () => ({
+  fetchDevinRateLimits: unavailable('devin')
+}))
 
 const start = Date.parse('2026-11-22T12:00:00Z')
 

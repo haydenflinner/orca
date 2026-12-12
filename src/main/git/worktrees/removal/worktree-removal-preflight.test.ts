@@ -53,7 +53,7 @@ describe('assertWorktreeCleanForRemoval with tolerated shared links', () => {
     statusOutput.rows = rows
     const check = assertWorktreeCleanForRemoval(worktree, false, { ignoredUntrackedPaths: links })
     await (blocking.length === 0
-      ? expect(check).resolves.toBeUndefined()
+      ? expect(check).resolves.toEqual([])
       : expect(check).rejects.toMatchObject({ stdout: blocking.join('\n') }))
   })
 })

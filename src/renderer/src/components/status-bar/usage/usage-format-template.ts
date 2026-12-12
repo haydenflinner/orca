@@ -131,7 +131,7 @@ export function buildUsageFormatValues(
     values[`${key}.reset`] =
       resetsAt != null ? formatCompactResetDuration(resetsAt - now, options.t) : ''
     values[`${key}.resetAt`] = resetsAt != null ? resetClock(resetsAt, options) : ''
-    const elapsed = window ? getUsageWindowElapsedPercent(window, options.now) : null
+    const elapsed = window ? getUsageWindowElapsedPercent(window, now) : null
     values[`${key}.elapsed`] = elapsed !== null ? `${Math.round(elapsed)}%` : ''
   }
   values.buckets = (p.buckets ?? [])

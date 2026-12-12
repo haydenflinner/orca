@@ -23008,8 +23008,7 @@
         "hide": "隱藏",
         "hidden": "Orca 將不再顯示各回合的差異",
         "deleted": "已刪除",
-        "showDiff": "顯示差異：{{path}}",
-        "changedFiles_one": "{{count}} 個已變更的檔案"
+        "showDiff": "顯示差異：{{path}}"
       },
       "receipt": {
         "unavailable": "無法使用選取的答案",

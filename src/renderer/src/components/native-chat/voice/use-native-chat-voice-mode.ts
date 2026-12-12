@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import { addAppKeyListener, removeAppKeyListener } from '@/lib/keyboard/app-keyboard-router'
 import { getShortcutPlatform } from '@/lib/keyboard/shortcut-platform'
 import { isPlainEscapeKeyEvent } from '@/components/terminal-pane/input/keyboard/agent-interrupt-key-event'
@@ -52,7 +53,7 @@ export function useNativeChatVoiceMode({
 }): NativeChatVoiceModeControl {
   const armedFlag = useAppStore((store) => store.nativeChatVoiceModeArmed[paneKey] === true)
   const armed = enabled && armedFlag
-  const setArmed = useAppStore((store) => store.setNativeChatVoiceModeArmed)
+  const setArmed = appStoreActions.setNativeChatVoiceModeArmed
   const voice = useAppStore((store) => store.settings?.voice)
   const dictationPhase = useAppStore((store) => store.dictationState)
   const [speaking, setSpeaking] = useState(false)

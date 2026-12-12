@@ -1,5 +1,7 @@
 import type { AcpDialect } from '../acp-dialects/acp-dialect'
-import type { SelectOption } from '../generated/acp-protocol.generated'
+import type { SessionConfigOption } from '../generated/acp-protocol.generated'
+
+type SelectOption = Extract<SessionConfigOption, { type: 'select' }>
 
 type SelectLookup = (category: string) => SelectOption | null
 type IdSelectLookup = (id: string | undefined) => SelectOption | null

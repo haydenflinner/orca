@@ -22363,8 +22363,7 @@
         "hidden": "Orca 将不再显示每轮更改",
         "showMoreFiles": "再显示 {{count}} 个文件",
         "deleted": "已删除",
-        "showDiff": "显示差异：{{path}}",
-        "changedFiles_one": "{{count}} 个已更改的文件"
+        "showDiff": "显示差异：{{path}}"
       },
       "receipt": {
         "unavailable": "所选答案不可用",

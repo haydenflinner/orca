@@ -8,14 +8,16 @@ import type {
   AgentJournalItemIdentity
 } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import type { JournalThreadGoalSource } from '../../agent-session-journal/projection/journal-thread-goal-source'
-import type { AgentSessionMutationEnvelope } from '../../../../shared/agent-session/agent-session-wire'
 import type { AgentSessionOptionsResult } from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
 import type {
   AgentSessionThreadGoalChange,
   AgentSessionThreadGoalResult
 } from '../../../../shared/agent-session/thread-goals/agent-session-thread-goal-wire'
 import type { StructuredAgentSessionAdapter } from '../providers/structured-agent-session-adapter'
-import type { AgentSessionMutationResult } from '../../../../shared/agent-session/agent-session-wire'
+import type {
+  AgentSessionMutationEnvelope,
+  AgentSessionMutationResult
+} from '../../../../shared/agent-session/agent-session-wire'
 import type { StructuredAgentSessionCaller } from '../host/structured-agent-session-host-types'
 import {
   runStructuredAgentSessionMutation,

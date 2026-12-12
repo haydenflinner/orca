@@ -21,7 +21,7 @@ import {
 import { hasWorktreeAtRiskLocalFiles } from '../../../../shared/worktree/removal/at-risk-local-files'
 import { forEachWithConcurrency } from '../../../../shared/concurrency/map-with-concurrency'
 import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
-import { readWorktreeAtRiskLocalFiles } from './worktree-at-risk-local-files'
+import { scanWorktreeAtRiskLocalFiles } from './worktree-at-risk-local-files-scan'
 import {
   SUBMODULE_CHECK_CONCURRENCY,
   hasUnpushedLocalCommits,
@@ -91,8 +91,7 @@ export async function assertWorktreeCleanForRemoval(
   const tolerated = [...toleratedUntrackedPaths]
   const blockingEntries = statusEntries.filter(
     (entry) =>
-      !entry.startsWith('?? ') ||
-      !isAtOrInsideLink(entry.slice(3).replace(/\\/g, '/'), tolerated)
+      !entry.startsWith('?? ') || !isAtOrInsideLink(entry.slice(3).replace(/\\/g, '/'), tolerated)
   )
   if (blockingEntries.length === 0) {
     // Removal forces past Git's submodule refusal only if no submodule work is lost; else refuse before teardown.
@@ -103,7 +102,11 @@ export async function assertWorktreeCleanForRemoval(
     return untrackedSymlinkPaths
   }
 
-  const blockingStatus = `${blockingEntries.join('\n')}\n`
+  // Unfiltered verdicts keep the status verbatim shape (trailing newline); filtered rows join bare.
+  const blockingStatus =
+    ignoredUntrackedPaths.length === 0 && untrackedSymlinkPaths.length === 0
+      ? `${blockingEntries.join('\n')}\n`
+      : blockingEntries.join('\n')
   if (await readSubmoduleCheckoutGitDir()) {
     // Force Delete also destroys submodule-only commits; put that detail before stdout for the formatter.
     throw new Error(`${SUBMODULE_DIRTY_REMOVAL_DETAIL}\n${blockingStatus.trim()}`)
@@ -222,7 +225,7 @@ async function hasSubmoduleCheckoutLocalWork(
     return true
   }
   // Git never deleted ignored files inside submodules (it refused the removal), so refuse rather than lose them.
-  const ignoredFiles = await readWorktreeAtRiskLocalFiles({
+  const ignoredFiles = await scanWorktreeAtRiskLocalFiles({
     worktreePath: checkout,
     mainCheckoutPath: null,
     gitOptions: {

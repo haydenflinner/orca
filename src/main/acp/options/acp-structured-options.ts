@@ -2,7 +2,6 @@ import { acpEffortOption, acpWithCurrentMode } from './acp-select-choices'
 import { acpMatchesNativeRestoredOption } from './acp-native-restored-option'
 import {
   acpHasPermissionConfigOption,
-  acpPermissionCategory,
   acpPermissionConfigId,
   acpReportedPermissionMode
 } from './acp-permission-options'
@@ -323,8 +322,6 @@ export class AcpStructuredOptions {
 
   // Match the mode category rather than assuming an agent's config ID.
   modeConfigId = (): string => this.select('mode')?.id ?? 'mode'
-
-  private permissionCategory = (): string => acpPermissionCategory(this.dialect)
 
   permissionConfigId = (): string => acpPermissionConfigId(this.dialect, (c) => this.select(c))
 

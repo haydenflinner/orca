@@ -22472,8 +22472,7 @@
         "hide": "非表示",
         "hidden": "Orca は今後ターンの差分を表示しません",
         "deleted": "削除済み",
-        "showDiff": "差分を表示: {{path}}",
-        "changedFiles_one": "{{count}} 個のファイルが変更"
+        "showDiff": "差分を表示: {{path}}"
       },
       "receipt": {
         "unavailable": "選択した回答は利用できません",
