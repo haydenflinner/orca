@@ -13,6 +13,8 @@ import { prepareLegacyTranscriptImport } from '../../agent-session-journal/histo
 import { throwIfSignalAborted } from '../../../../shared/concurrency/abort-signal-reason'
 import { resolveNativeChatTranscriptAgent } from '../../../../shared/native-chat/native-chat-agent-support'
 import type { StructuredAgentSessionAttachContext } from './structured-agent-session-attach-context'
+import type { StructuredAgentSessionLogger } from '../host/structured-agent-session-logger'
+import { copyNativeChatScratchFolder } from '../../conversation-files/native-chat-scratch-folder-copy'
 
 export async function prepareCreateTranscript(
   context: StructuredAgentSessionAttachContext,
@@ -99,7 +101,12 @@ export async function importAdoptedTranscript(
   attached: AttachedJournal,
   record: AgentSessionRecord,
   prepared: JournalReplacementItem[] | null,
-  options: { uncommittedCreate?: true; store?: AgentSessionRecordStore } = {}
+  options: {
+    uncommittedCreate?: true
+    store?: AgentSessionRecordStore
+    stateDirectory?: string
+    logger?: StructuredAgentSessionLogger
+  } = {}
 ): Promise<JournalForkInstall | undefined> {
   if (params.fork) {
     const installation = await attached.journal.stageFork(params.fork.prepared, {
@@ -132,6 +139,15 @@ export async function importAdoptedTranscript(
       if (!installed) {
         await attached.journal.abortFork(installation)
       }
+    }
+    if (options.stateDirectory) {
+      await copyNativeChatScratchFolder(
+        options.stateDirectory,
+        params.fork.sessionId,
+        record.sessionId,
+        params.fork.prepared.visualFiles,
+        options.logger
+      )
     }
     return
   }

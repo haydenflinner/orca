@@ -1,4 +1,4 @@
-import { getRuntimeGitStatus } from '@/runtime/source-control/git/runtime-git-status-client'
+import { getRuntimeGitStatusNotingWslRefusal } from './wsl-status-refusals'
 import { getRuntimeGitUpstreamStatus } from '@/runtime/source-control/git/runtime-git-sync-client'
 import { getBranchLineTotalMergeBase } from './branch-line-total-request-gate'
 import { clearAutomaticPushTargetUpstreamStatusCache } from './push-target-upstream-refresh-cache'
@@ -34,7 +34,7 @@ export async function refreshGitStatusForWorktreeStrict({
   beginStrictUpstreamRefresh(worktreeId)
   clearAutomaticPushTargetUpstreamStatusCache()
   const strictBranchLineTotalMergeBase = getBranchLineTotalMergeBase(worktreeId)
-  const status = await getRuntimeGitStatus(
+  const status = await getRuntimeGitStatusNotingWslRefusal(
     {
       target,
       worktreeId,

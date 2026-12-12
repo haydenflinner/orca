@@ -2,13 +2,12 @@ import { readAcpForkSupport } from '../../../acp/capabilities/acp-fork-support'
 import { readAcpChainsSupport } from '../../../acp/capabilities/acp-chains-support'
 import { ACP_HANDLE_TRANSPORT } from '../../../acp/session/acp-structured-agent-definitions'
 import { supportsSessionAccountUsage } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-usage'
-import { structuredAgentSessionCatalogScopeOwned } from './structured-agent-session-catalog-reads'
-import { withinAgentModelCatalogRead } from '../../agent-model-catalog/agent-model-catalog-operation'
 import { AGENT_MODEL_CATALOG_PICKER_WAIT_MS } from '../../agent-model-catalog/agent-model-catalog-listing-waiters'
 import {
   independentAgentModelCatalog,
   fillsLiveModelsFromCatalog
 } from '../../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
+import { savedEffectiveEffort } from '../../../../shared/agent-session/options/reconciliation/structured-agent-session-effective-effort'
 import {
   readStructuredAgentSessionOptionsAtRest,
   type StructuredAgentSessionOptionsReader
@@ -21,7 +20,6 @@ import type {
   AgentSessionOptionsResult,
   AgentSessionAcceptedInputSources
 } from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
-import { journalOpenReadRefusal } from '../../agent-session-journal/replay/journal-open-failure'
 import {
   confirmedCurrentOptions,
   structuredAgentSessionCapabilityView,
@@ -29,17 +27,16 @@ import {
   type StructuredAgentSessionRestingOptions as RestingOptions
 } from './structured-agent-session-option-models'
 import { structuredAgentSessionImmediatePermission } from './structured-agent-session-launch-permission'
-import type { StructuredAgentSessionMutationContext } from '../operations/structured-agent-session-mutation-context'
+import {
+  readCurrentStructuredAgentSessionOptions,
+  type StructuredAgentSessionOptionsReadContext
+} from './structured-agent-session-options-read-current'
 import { readStructuredSessionRecovery } from '../recovery/structured-agent-session-recovery-read'
 import { fillUnknownModelEfforts } from '../../../../shared/agent-session/options/model-catalog/agent-session-model-efforts'
 
 /** A live child's own answer, or the answer at rest; the goal, usage and rewind either way. */
 export async function readStructuredAgentSessionOptions(
-  context: Pick<
-    StructuredAgentSessionMutationContext,
-    'deps' | 'serialize' | 'openConversation' | 'conversation'
-  > &
-    Partial<Pick<StructuredAgentSessionMutationContext, 'deliveryOrder'>>,
+  context: StructuredAgentSessionOptionsReadContext,
   sessionId: string,
   reader: StructuredAgentSessionOptionsReader
 ): Promise<AgentSessionOptionsResult> {
@@ -53,55 +50,10 @@ export async function readStructuredAgentSessionOptions(
     savedOnly: reader.readsWithoutModel,
     deadline: reader.deadline
   })
-  const readCurrent = (allowJoin: boolean) =>
-    context.serialize(sessionId, async () => {
-      const session = await context.openConversation(sessionId).catch((error: unknown) => {
-        throw journalOpenReadRefusal(error, context.deps.logger, sessionId)
-      })
-      const child = session?.child
-      if (child && child.phase !== 'starting' && !adapter.readOptions) {
-        throw new Error('structured_agent_session_options_unsupported')
-      }
-      const pending =
-        child && child.phase !== 'starting' && allowJoin
-          ? context.deliveryOrder?.optionsReady(sessionId)
-          : undefined
-      if (pending) {
-        return { kind: 'pending' as const, pending, records: undefined }
-      }
-      const observed =
-        child && child.phase !== 'starting'
-          ? await adapter.readOptions?.({ sessionId, fence: child.fence })
-          : undefined
-      const scope = () =>
-        structuredAgentSessionCatalogScopeOwned(
-          context.deps,
-          {
-            agent: context.deps.store.getConversation(sessionId)?.provider ?? '',
-            sessionId
-          },
-          session ?? undefined
-        )
-      const records = context.deps.modelCatalog
-        ? operation
-          ? await withinAgentModelCatalogRead(operation, scope)
-          : await scope()
-        : undefined
-      if (!child || child.phase === 'starting') {
-        return { kind: 'rest' as const, records }
-      }
-      return {
-        kind: 'live' as const,
-        records,
-        session,
-        child,
-        options: observed ?? null
-      }
-    })
-  let started = await readCurrent(true)
+  let started = await readCurrentStructuredAgentSessionOptions(context, sessionId, operation, true)
   if (started.kind === 'pending') {
     await started.pending.catch(() => undefined)
-    started = await readCurrent(false)
+    started = await readCurrentStructuredAgentSessionOptions(context, sessionId, operation, false)
   }
   const catalogScope = { records: started?.records ?? null, operation }
   const live: StructuredAgentSessionLiveOptions | null =
@@ -165,16 +117,24 @@ export async function readStructuredAgentSessionOptions(
         )?.id
       : undefined
   const stored = record?.options ?? {}
-  const saved =
+  const { effort: storedEffort, ...choices } =
     agents.definition(agent)?.restingOptions.listedSelection?.(stored, options.models) ?? stored
-  const model = saved.model ?? (options.current.model || selected.current.model || displayDefault)
+  const model = choices.model ?? (options.current.model || selected.current.model || displayDefault)
+  // A saved effort the saved model's listing lacks is no input; that model's own default runs.
+  const effort = savedEffectiveEffort({ model, effort: storedEffort }, agent, restingOptions)
+  const saved: Readonly<Record<string, string>> = effort ? { ...choices, effort } : choices
   const projected = live?.projectCurrent?.({ ...saved, ...(model ? { model } : {}) })
   const reportedEffort = projected?.confirmed?.includes('effort') ? projected.effort : undefined
   const current = {
     ...selected.current,
     ...options.current,
     ...(model !== undefined ? { model } : {}),
-    effort: saved.effort ?? options.current.effort,
+    // Another running model's reported effort counts only if the selected model's listing offers it.
+    effort:
+      effort ??
+      (model === options.current.model
+        ? options.current.effort
+        : savedEffectiveEffort({ model, effort: options.current.effort }, agent, restingOptions)),
     // A running model's Fast says nothing about another selected model, which keeps its own default.
     fastMode:
       selected.current.fastMode ??
@@ -302,11 +262,10 @@ export async function readStructuredAgentSessionOptions(
         ? 'inject'
         : 'queue'
       : undefined,
-    ...structuredAgentSessionThreadGoalReport(
-      capabilities?.threadGoal === true,
-      goalSource.goal,
-      contextFloor
-    ),
+    ...structuredAgentSessionThreadGoalReport(capabilities?.threadGoal === true, goalSource, {
+      ...contextFloor,
+      afterFence: record?.providerContextBoundary?.afterFence
+    }),
     ...(contextUsage ? { contextUsage: { current: contextUsage, ...contextFloor } } : {})
   }
 }

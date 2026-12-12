@@ -24,6 +24,7 @@ import {
   type acpReopenTakeover
 } from './acp-session-reopen-failure'
 import { acpStartWarningRows } from './acp-start-warning-rows'
+import { acpBeforeResumeReplacement } from './acp-session-replacement-log'
 import { catchUpAcpHistory } from '../../history/acp-history-catch-up'
 import type { AcpLoadHistoryFrame } from '../../history/acp-history-replay'
 import { acpAgentName } from '../acp-structured-agent-definitions'
@@ -34,7 +35,7 @@ import type { AcpStructuredLane } from '../../journal/acp-structured-lane'
 import type { AcpStructuredLaunch } from '../../launch/acp-structured-launch-resolution'
 import type { AcpStructuredOptions } from '../../options/acp-structured-options'
 import type { AcpStructuredPrompts } from '../../requests/acp-structured-prompts'
-import { acpSessionStartMeta } from '../../launch/acp-session-meta'
+import { acpSessionOpenFields } from '../../launch/acp-session-meta'
 import { withAcpSessionOpen } from '../../launch/acp-instructions'
 import type { AcpStructuredSessionAdapterDeps } from '../acp-structured-session-adapter-deps'
 import { AcpStructuredTurns } from '../../turns/acp-structured-turns'
@@ -47,11 +48,16 @@ import {
   deferAcpPermissionMode
 } from '../../options/acp-deferred-permission-mode'
 import { createAcpReadingControl } from '../acp-session-lane-slot'
-import { assertAcpStartingSession, type AcpStructuredChild } from '../children/acp-structured-child'
+import {
+  acpKeepsSessionAfterLoss,
+  assertAcpStartingSession,
+  type AcpStructuredChild
+} from '../children/acp-structured-child'
 
 type AcpHandshakeInput = {
   acquire: StructuredAgentSessionAcquireInput
   signal: AbortSignal
+  allowAutoFallback?: boolean
   deps: AcpStructuredSessionAdapterDeps
   generation: string
   launch: AcpStructuredLaunch
@@ -89,6 +95,8 @@ export async function initializeAcpStructuredSession(
   assertStarting()
   observeAcpInitializeSupports(spec.agent, initialized)
   const sessionMeta = acpUsableSessionMeta(launch, initialized, agentName)
+  // Optional session meta the agent refused is dropped; a required one already threw above.
+  const sessionMetaRefused = Boolean(launch.sessionMeta) && sessionMeta === undefined
   options.adoptInitialize(initialized)
   const meta = await spec.resolveSessionMeta?.({ initialized, cwd, env, signal: input.signal })
   assertStarting()
@@ -125,11 +133,6 @@ export async function initializeAcpStructuredSession(
     }
     options.adoptSession(accepted.response, accepted.kind === 'new' ? 'new' : 'loaded')
   }
-  const beforeResumeReason =
-    resume && !connection.kept
-      ? (backend?.replacementReasonBeforeResume?.(resume.cursor, launch) ??
-        (backend?.movedBeforeResume?.(resume.cursor, launch) ? 'backend-changed' : undefined))
-      : undefined
   if (resume && (resume.poisoned || input.poisoned?.has(resume.sessionId))) {
     deps.logger?.warn(ACP_REOPEN_FAILED, {
       scope: 'acp-restore-failed',
@@ -137,9 +140,14 @@ export async function initializeAcpStructuredSession(
       sessionId
     })
     takeover = acpReplacement(resume.key, backend ? 'poisoned' : 'restore-failed', now())
-  } else if (resume && beforeResumeReason) {
-    takeover = acpReplacement(resume.key, beforeResumeReason, now())
   } else if (resume) {
+    takeover = connection.kept
+      ? null
+      : acpBeforeResumeReplacement(deps.logger, launch, resume, sessionId, now())
+  }
+  const openSession = <T>(openCwd: string, open: () => Promise<T>): Promise<T> =>
+    connection.kept ? open() : withAcpSessionOpen(launch, openCwd, open)
+  if (resume && !takeover) {
     const reopenIn = (cwd: string) =>
       retryAcpRequest(
         async () => {
@@ -147,19 +155,13 @@ export async function initializeAcpStructuredSession(
           input.lanes.clear()
           const attaching = input.lanes.create(resume.sessionId, true)
           liveLane = attaching
-          const opened = await withAcpSessionOpen(launch, cwd, () =>
+          const opened = await openSession(cwd, () =>
             connection.start(
               {
                 cwd,
                 mcpServers: launch.mcpServers ?? [],
                 sessionId: resume.sessionId,
-                ...acpSessionStartMeta(
-                  spec,
-                  meta,
-                  acpUsableSessionMeta(launch, initialized, agentName) === undefined
-                    ? undefined
-                    : launch.resumeSessionMeta
-                ),
+                ...acpSessionOpenFields(launch, meta, sessionMetaRefused, true),
                 ...setup
               },
               acceptSession
@@ -196,12 +198,12 @@ export async function initializeAcpStructuredSession(
   if (!started || !liveLane) {
     liveLane?.dispose()
     input.lanes.clear()
-    started = await withAcpSessionOpen(launch, launch.cwd, () =>
+    started = await openSession(launch.cwd, () =>
       connection.start(
         {
           cwd: launch.cwd,
           mcpServers: launch.mcpServers ?? [],
-          ...acpSessionStartMeta(spec, meta, sessionMeta),
+          ...acpSessionOpenFields(launch, meta, sessionMetaRefused, false),
           ...setup
         },
         acceptSession
@@ -247,17 +249,19 @@ export async function initializeAcpStructuredSession(
   const childStops = await probeAcpChildStops(connection, spec.dialect, initialized)
   assertStarting()
   liveLane.apply(liveLane.translator.contextModels(started.response.models, now()))
-  const deferredPermission = await applyAcpHandshakePermissionMode({
+  const permissionOutcome = await applyAcpHandshakePermissionMode({
     child,
     connection,
     options,
     agentName,
     reopen: started.kind !== 'new',
     wanted: acquire.permissionMode,
+    allowAutoFallback: input.allowAutoFallback,
     launchVersion: launch.version,
     agentVersion: initialized.agentInfo?.version,
     assertStarting
   })
+  const deferredPermission = permissionOutcome.deferred
   const { link, resumeCursor } = await completeAcpHandshakeLink(input, started, takeover)
   assertStarting()
   const reading = liveLane
@@ -289,8 +293,7 @@ export async function initializeAcpStructuredSession(
     now,
     settle: onSettled,
     sessionLost: input.onSessionLost,
-    keepSessionAfterLoss: (error) =>
-      !child.resumed && spec.dialect.sessionLossNeedsResume?.(error) === true,
+    keepSessionAfterLoss: (error) => acpKeepsSessionAfterLoss(child, error),
     cancelGraceMs: deps.stopGraceMs,
     onCancelTimeout: input.onCancelTimeout,
     modelRefusal: (error) => acpNoModelSelected(spec.dialect, options, error)
@@ -305,6 +308,7 @@ export async function initializeAcpStructuredSession(
   return {
     link,
     reportedOptions: options.observedCurrent(child.permissionModes),
-    catalogListing: options.startListing()
+    catalogListing: options.startListing(),
+    ...(permissionOutcome.fellBackFromAuto ? { permissionFallback: 'ask' as const } : {})
   }
 }

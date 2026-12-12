@@ -3,8 +3,6 @@ import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import { AgentSessionStartFailure } from '../../../native-chat/agent-session-wire/startup/structured-agent-session-start-failure'
 import { agentSessionFailureFact } from '../../../../shared/agent-session/failures/agent-session-failure'
 import { agentSessionFailureWords } from '../../../../shared/agent-session/failures/agent-session-failure-words'
-import { agentJournalItemKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
-import { AGENT_JOURNAL_THREAD_SCOPE } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentType } from '../../../../shared/agent-status/contracts/agent-status-types'
 import type { AgentSessionProviderHandleLink } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 import { agentSessionProviderHandleChainHead } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
@@ -15,7 +13,6 @@ import {
   type SavedProviderTurnReads
 } from '../../../native-chat/agent-session-journal/journal-provider-turn-saved'
 import type { ProviderTimelineEvent } from '../../../native-chat/agent-session-timeline/provider-timeline-event'
-import { createLegacyProviderTimelineIdentityScheme } from '../../../native-chat/agent-session-timeline/provider-timeline-identity'
 import {
   AcpAgentError,
   AcpAuthRequiredError,
@@ -29,6 +26,7 @@ import type { AcpStructuredConnection } from '../../process/acp-structured-conne
 import type { AcpStructuredLaunch } from '../../launch/acp-structured-launch-resolution'
 import { providerRequestTimeoutOf } from '../../../provider-process/provider-request-timeout'
 import { retryAcpRequest } from '../../protocol/acp-request-retry'
+import { acpPoisonedSessionItemId, acpSessionNotRestoredItem } from './acp-session-reopen-items'
 import { withAcpStartupDiagnostic } from './acp-startup-diagnostic'
 
 const ACP_RESOURCE_NOT_FOUND = -32002
@@ -84,6 +82,11 @@ export async function reopenAcpSession<Opened>(input: {
     }
     if (error instanceof AcpConversationBackendChanged) {
       assertStarting()
+      input.warn({
+        scope: 'acp-session-replaced',
+        reason: 'backend-changed',
+        detail: 'backend-changed-after-resume'
+      })
       return { takeover: acpReplacement(resume.key, 'backend-changed', input.now()) }
     }
     withAcpStartupDiagnostic(error, connection, dialect)
@@ -111,7 +114,7 @@ export async function acpReopenTakeover(
   start: {
     over: boolean
     now: number
-    warn: (fields: { scope: string; error: unknown }) => void
+    warn: (fields: { scope: string; error?: unknown; reason?: string; detail?: string }) => void
     catchUp?: boolean
   },
   dialect: Pick<AcpDialect, 'sessionInUse' | 'sessionLost'> = {}
@@ -202,35 +205,6 @@ export async function acpListedSessionFolder(
   return null
 }
 
-export function acpSessionNotRestoredItem(lostKey: string): string {
-  return `session-not-restored:${lostKey}`
-}
-
-const ACP_POISONED_SESSION_ITEM = 'poisoned-session'
-
-export function acpPoisonedSessionItemId(
-  agent: AgentType,
-  sessionId: string,
-  providerSessionId: string
-): string {
-  const identity = createLegacyProviderTimelineIdentityScheme({ agent, sessionId }).item({
-    namespace: providerSessionId,
-    key: { source: 'provider', value: ACP_POISONED_SESSION_ITEM },
-    family: 'item',
-    thread: providerSessionId
-  })
-  return agentJournalItemKey(identity)
-}
-
-export function acpPoisonedSessionRow(providerSessionId: string): ProviderTimelineEvent {
-  return {
-    type: 'item.update',
-    item: ACP_POISONED_SESSION_ITEM,
-    body: { kind: 'status', text: '', presentation: 'poisoned-session' },
-    join: { thread: providerSessionId, scope: AGENT_JOURNAL_THREAD_SCOPE }
-  }
-}
-
 export async function resolveAcpLaunchResume(input: {
   agent: AgentType
   sessionId: string
@@ -253,6 +227,7 @@ export async function resolveAcpLaunchResume(input: {
     sessionId: head.handle.nativeId,
     key: agentSessionProviderHandleKey(head.handle),
     cursor: head.handle.resumeCursor,
+    ...(head.origin === 'adopted' ? { adopted: true as const } : {}),
     ...(poisoned ? { poisoned: true } : {}),
     mayBeUnsaved: async () =>
       head.origin === 'created' &&

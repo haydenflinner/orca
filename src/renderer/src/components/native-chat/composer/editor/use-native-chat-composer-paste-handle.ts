@@ -21,6 +21,7 @@ type PasteHandleArgs = Pick<
   | 'setCaret'
   | 'setActiveSuggestion'
   | 'setNotice'
+  | 'acceptsImages'
 > & {
   structuredTransport: NativeChatStructuredComposerTransport | undefined
   sendPty: (input: { text: string; imagePaths?: string[] }) => boolean

@@ -5,13 +5,17 @@ import type { AcpDialect } from '../acp-dialects/acp-dialect'
 import type { AcpAgentError } from '../transport/acp-errors'
 import type { AcpStructuredConnection } from '../process/acp-structured-connection'
 import type { AcpStructuredLane } from '../journal/acp-structured-lane'
-import type { AgentJournalAnsweredTurnIdentity } from '../../../shared/agent-session/journal/agent-session-journal-types'
+import type {
+  AgentJournalAnsweredTurnIdentity,
+  AgentJournalNotAnswered
+} from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { ContentBlock } from '../generated/acp-protocol.generated'
 
 export type AcpDispatchSettlement = { clientMessageId: string } & (
   | {
       providerIdentity: AgentJournalItemIdentity
       answeredInTurn?: AgentJournalAnsweredTurnIdentity
+      notAnswered?: AgentJournalNotAnswered
     }
   | ({ state: 'rejected' } & AgentJournalDispatchRejection)
   | { state: 'unknown'; reason: string }
@@ -25,6 +29,8 @@ export type AcpTurnSend = {
   /** A side send reads the session beside the main lane; `sentAs: 'side'` marks it. */
   side?: boolean
   adopted?: true
+  /** Synchronous pre-release guard for queued steers whose preconditions can drift while waiting. */
+  rejectBeforeStart?: () => SubmissionRejectionFact | null
 }
 export type AcpSteerMode = 'mail' | 'steer' | 'cancel'
 

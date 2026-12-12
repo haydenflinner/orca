@@ -33,6 +33,7 @@ import {
   selectFolderWorkspaces,
   selectWorktreesByRepo
 } from '@/store/workspaces/catalog/workspace-record-fields'
+import { appStoreActions } from '@/store/actions'
 
 /** Select threads by revealing their existing panes; threads whose panes are gone remain listed but inert. */
 export type SidebarAgentsListProps = {
@@ -120,15 +121,15 @@ function SidebarAgentsListBody({
   // Subscribe here because the translated search row mounts conditionally.
   useTranslation()
   const compactMode = useAppStore((s) => s.agentsCompactMode)
-  const setCompactMode = useAppStore((s) => s.setAgentsCompactMode)
+  const setCompactMode = appStoreActions.setAgentsCompactMode
   const twoColumn = useAppStore((s) => s.agentsTwoColumn)
-  const setTwoColumn = useAppStore((s) => s.setAgentsTwoColumn)
+  const setTwoColumn = appStoreActions.setAgentsTwoColumn
   const sidebarWidth = useAppStore((s) => s.sidebarWidth)
   const columns = twoColumn && sidebarWidth >= AGENTS_TWO_COLUMN_MIN_WIDTH ? 2 : 1
   const showSearch = useAppStore((s) => s.agentsShowSearch)
-  const setShowSearch = useAppStore((s) => s.setAgentsShowSearch)
+  const setShowSearch = appStoreActions.setAgentsShowSearch
   const showChildAgents = useAppStore((s) => s.agentsShowChildAgents)
-  const setShowChildAgents = useAppStore((s) => s.setAgentsShowChildAgents)
+  const setShowChildAgents = appStoreActions.setAgentsShowChildAgents
   const activityFilterInputRef = useRef<HTMLInputElement | null>(null)
   const threadListRef = useRef<HTMLDivElement | null>(null)
 

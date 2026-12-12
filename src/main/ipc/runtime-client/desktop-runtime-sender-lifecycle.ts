@@ -15,7 +15,10 @@ export class DesktopRuntimeSenderLifecycle {
   private readonly senders = new Map<number, SenderState>()
   private nextConnectionGeneration = 1
 
-  constructor(private readonly runtime: CleanupRuntime) {}
+  constructor(
+    private readonly runtime: CleanupRuntime,
+    private readonly onSenderRetired?: (connectionId: string, senderId: number) => void
+  ) {}
 
   connectionIdFor(sender: WebContents): string {
     return this.stateFor(sender).connectionId
@@ -67,6 +70,7 @@ export class DesktopRuntimeSenderLifecycle {
     }
     state.subscriptions.clear()
     this.runtime.cleanupSubscriptionsForConnection(retiredConnectionId)
+    this.onSenderRetired?.(retiredConnectionId, state.sender.id)
   }
 
   private mintConnectionId(senderId: number): string {

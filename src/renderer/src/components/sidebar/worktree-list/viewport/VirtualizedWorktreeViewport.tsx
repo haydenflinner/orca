@@ -1,3 +1,4 @@
+import { useRuntimeProjectViewport } from '@/hooks/ipc-events/workspace-catalog/runtime-project-viewport'
 import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '@/store'
@@ -127,7 +128,6 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     [keyboardNav.keyboardPreview, props]
   )
 
-  const renderRows = rows
   const { projection, activeFamilyRoots, firstHeaderIndex } = useLineageRowProjection({
     ...rowProps,
     newCardStyle,
@@ -136,7 +136,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
 
   const headerDrag = useWorktreeSidebarHeaderDrag({
     rows,
-    renderRows,
+    renderRows: rows,
     firstHeaderIndex,
     allRepoIds: props.allRepoIds,
     repoMap,
@@ -150,7 +150,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
   })
 
   const virtualization = useWorktreeListVirtualizer({
-    renderRows,
+    renderRows: rows,
     projection,
     firstHeaderIndex,
     scrollRef,
@@ -165,8 +165,8 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     worktreeMap,
     worktreeLineageById,
     getWorktreeDragGroups: session.getWorktreeDragGroups,
-    keepsFolderParent: rowGeometry.keepsFolderParent,
-    captureFolderRetention: rowGeometry.captureFolderRetention
+    keepsParent: rowGeometry.keepsParent,
+    captureParentRetention: rowGeometry.captureParentRetention
   })
   const runtime = useWorktreeDragRuntime({
     worktreeDragSessionRef: session.worktreeDragSessionRef,
@@ -201,7 +201,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     clearPendingRevealWorktreeId: props.clearPendingRevealWorktreeId,
     clearPendingRevealSidebarRow: props.clearPendingRevealSidebarRow,
     agentSendTargetWorktreeId: props.agentSendTargetWorktreeId,
-    renderRows,
+    renderRows: rows,
     virtualizer: virtualization.virtualizer,
     scrollRef,
     worktrees: props.worktrees,
@@ -227,13 +227,19 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
   })
 
   const { virtualItems, measureVirtualRowElement } = useVirtualRowMeasurementSync({
-    renderRows,
+    renderRows: rows,
     virtualization,
     scrollRef,
     scrollOffsetRef,
     scrollAnchorRef,
     shouldSkipScrollAnchorRestore: scrollSuppression.shouldSkipScrollAnchorRestore
   })
+
+  useRuntimeProjectViewport(
+    rows,
+    virtualization.virtualizer.range,
+    virtualization.activeStickyRef.current.groupIndex
+  )
 
   const { toggleGroupWithScrollAnchor, getLineageToggleHandler } = useGroupToggleWithScrollAnchor({
     scrollRef,
@@ -294,7 +300,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     groupBy,
     newCardStyle,
     newCardStyleV2,
-    renderRows,
+    renderRows: rows,
     virtualItems,
     scrollRef
   })
@@ -336,18 +342,18 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
     [markDirectScrollInput]
   )
 
-  const draggingIdentity = runtime.worktreeDragState.draggingWorktreeId
-  const hiddenDragRanges = useDraggedSubtreeRanges(projection, draggingIdentity)
+  const draggingWorktreeId = runtime.worktreeDragState.draggingWorktreeId
+  const hiddenDragRanges = useDraggedSubtreeRanges(projection, draggingWorktreeId)
   const rowContext = buildWorktreeVirtualRowContext({
     dragUnitsByRow:
       runtime.worktreeDragState.previewOffsetsByWorktreeId.size > 0
-        ? rowGeometry.getRanges().byRow
+        ? rowGeometry.getRanges(draggingWorktreeId).byRow
         : EMPTY_DRAG_UNITS_BY_ROW,
     hiddenDragRanges,
     props: rowProps,
     projection,
     activeFamilyRoots,
-    renderRows,
+    renderRows: rows,
     firstHeaderIndex,
     virtualization,
     measureVirtualRowElement,
@@ -392,7 +398,7 @@ export const VirtualizedWorktreeViewport = React.memo(function VirtualizedWorktr
             : rowProps.activeWorkspaceExecutionHostId,
           primaryActiveRowKey: primaryActive.primaryActiveWorktreeRow?.rowKey,
           pinnedDisplayPolicy,
-          renderRows,
+          renderRows: rows,
           virtualItems
         })}
         {...keyboardNav.containerProps}

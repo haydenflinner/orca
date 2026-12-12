@@ -35,7 +35,6 @@ import type { WorktreeNavHistorySlice } from './slices/ui/workspace-navigation-h
 import type { DictationSlice } from './slices/dictation/dictation'
 import type { NativeChatVoiceModeSlice } from './slices/dictation/native-chat-voice-mode'
 import type { WorkspaceCleanupSlice } from './slices/workspace-cleanup/create-workspace-cleanup-slice'
-import type { WorkspaceCleanupBrowseSlice } from './slices/workspace-cleanup/workspace-cleanup-browse'
 import type { RuntimeStatusSlice } from './slices/runtime-status/runtime-status-types'
 import type { PullRequestGenerationSlice } from './slices/hosted-review/generation/pull-request-generation-state'
 import type { CommitMessageGenerationSlice } from './slices/hosted-review/generation/commit-message-generation'
@@ -91,7 +90,6 @@ export type AppState = RepoSlice &
   DictationSlice &
   NativeChatVoiceModeSlice &
   WorkspaceCleanupSlice &
-  WorkspaceCleanupBrowseSlice &
   RuntimeStatusSlice &
   PullRequestGenerationSlice &
   CommitMessageGenerationSlice &
